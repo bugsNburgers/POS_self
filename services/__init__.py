@@ -1,1 +1,1 @@
-from . import db
+# Empty init to mark services as a package
