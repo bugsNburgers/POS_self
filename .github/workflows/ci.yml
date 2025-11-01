@@ -1,5 +1,8 @@
 name: CI/CD Pipeline
 
+# Trigger Configuration
+# Runs on push to developer and feature branches
+# Runs on pull requests targeting developer branch
 on:
   push:
     branches: 
@@ -8,260 +11,342 @@ on:
   pull_request:
     branches: 
       - developer
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
+# Prevent multiple runs for same commit
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Global environment variables
 env:
   PYTHON_VERSION: "3.12"
-  CACHE_VERSION: v3
+  COVERAGE_THRESHOLD: "75"
+  LINT_THRESHOLD: "7.5"
 
 jobs:
-  setup:
-    name: Setup and Install Dependencies
+  # ============================================
+  # STAGE 1: BUILD
+  # ============================================
+  build:
+    name: "Build - Install Dependencies"
     runs-on: ubuntu-latest
-    outputs:
-      cache-key: ${{ steps.cache-keys.outputs.pip-cache }}
+    
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0  # Full history for better analysis
 
-      - name: Set up Python
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'  # Enable pip caching
 
-      - name: Generate cache keys
-        id: cache-keys
+      - name: Display Python version
         run: |
-          if [ -f requirements.txt ]; then
-            echo "pip-cache=${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ env.CACHE_VERSION }}" >> $GITHUB_OUTPUT
-          else
-            echo "pip-cache=${{ runner.os }}-pip-none-${{ env.CACHE_VERSION }}" >> $GITHUB_OUTPUT
-          fi
+          echo "================================"
+          echo "Python Environment Information"
+          echo "================================"
+          python --version
+          pip --version
+          echo "================================"
 
-      - name: Cache pip packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.local
-          key: ${{ steps.cache-keys.outputs.pip-cache }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
-
-      - name: Upgrade pip and tools
+      - name: Upgrade pip and core tools
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          echo "✅ Pip upgraded to: $(pip --version)"
+          echo "✅ Core tools upgraded successfully"
 
       - name: Install testing and quality tools
         run: |
-          pip install --no-cache-dir pytest pytest-cov pylint bandit
-          echo "✅ Testing tools installed"
+          pip install pytest pytest-cov pytest-timeout pytest-html
+          pip install pylint
+          pip install bandit[toml]
+          echo "✅ Testing and quality tools installed"
 
-      - name: Check for requirements.txt
-        id: check-requirements
+      - name: Check for project dependencies
+        id: check-deps
         run: |
           if [ -f requirements.txt ]; then
             echo "exists=true" >> $GITHUB_OUTPUT
-            echo "✅ requirements.txt found"
+            echo "📦 requirements.txt found"
           else
             echo "exists=false" >> $GITHUB_OUTPUT
             echo "⚠️ No requirements.txt found"
           fi
 
       - name: Install project dependencies
-        if: steps.check-requirements.outputs.exists == 'true'
+        if: steps.check-deps.outputs.exists == 'true'
         run: |
           echo "📦 Installing project dependencies..."
           pip install -r requirements.txt
-          echo "✅ Dependencies installed successfully"
+          echo "✅ Project dependencies installed"
 
       - name: Verify installation
         run: |
-          echo "=== Python Environment ==="
-          python --version
-          echo ""
-          echo "=== Pip Version ==="
-          pip --version
-          echo ""
-          echo "=== Installed Packages ==="
+          echo "================================"
+          echo "Installed Packages"
+          echo "================================"
           pip list
-          echo ""
-          echo "✅ Setup completed successfully"
+          echo "================================"
+          echo "✅ Build stage completed successfully"
 
-  test:
-    name: Run Unit Tests
-    needs: setup
-    runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Restore pip cache
+      - name: Cache dependencies for subsequent jobs
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/pip
             ~/.local
-          key: ${{ needs.setup.outputs.cache-key }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+            ${{ runner.os }}-pip-
+
+  # ============================================
+  # STAGE 2: TEST
+  # ============================================
+  test:
+    name: "Test - Run Test Suites"
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore cached dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.local
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest pytest-timeout
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+          pip install pytest pytest-timeout pytest-html
+          [ -f requirements.txt ] && pip install -r requirements.txt || true
 
-      - name: Ensure tests directory exists
+      - name: Create tests directory if missing
         run: |
-          if [ ! -d "tests" ]; then
-            echo "📁 Creating tests directory..."
-            mkdir -p tests
-            touch tests/__init__.py
-            echo "✅ Tests directory created"
-          else
-            echo "✅ Tests directory exists"
-          fi
+          mkdir -p tests
+          [ ! -f tests/__init__.py ] && touch tests/__init__.py || true
 
-      - name: Search for test files
-        id: find-tests
+      - name: Discover test files
+        id: discover-tests
         run: |
-          echo "🔍 Searching for test files..."
-          test_files=$(find . -type f \( -name 'test_*.py' -o -name '*_test.py' \) ! -path '*/\.*' ! -path '*/__pycache__/*' 2>/dev/null || true)
-          test_count=$(echo "$test_files" | grep -c '.py' 2>/dev/null || echo "0")
+          echo "🔍 Discovering test files..."
           
-          echo "Found test files:"
-          echo "$test_files"
-          echo ""
-          echo "Total test files: $test_count"
+          # Find all test files
+          unit_tests=$(find tests -type f -name 'test_*.py' -path '*/unit/*' 2>/dev/null | wc -l)
+          integration_tests=$(find tests -type f -name 'test_*.py' -path '*/integration/*' 2>/dev/null | wc -l)
+          system_tests=$(find tests -type f -name 'test_*.py' -path '*/system/*' 2>/dev/null | wc -l)
+          all_tests=$(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | wc -l)
           
-          if [ "$test_count" -gt 0 ]; then
+          echo "Unit Tests: $unit_tests"
+          echo "Integration Tests: $integration_tests"
+          echo "System Tests: $system_tests"
+          echo "Total Tests: $all_tests"
+          
+          if [ "$all_tests" -gt 0 ]; then
             echo "tests_exist=true" >> $GITHUB_OUTPUT
-            echo "test_count=$test_count" >> $GITHUB_OUTPUT
-            echo "✅ $test_count test file(s) found"
+            echo "test_count=$all_tests" >> $GITHUB_OUTPUT
           else
             echo "tests_exist=false" >> $GITHUB_OUTPUT
             echo "test_count=0" >> $GITHUB_OUTPUT
-            echo "⚠️ No test files found"
           fi
 
-      - name: Run pytest
-        if: steps.find-tests.outputs.tests_exist == 'true'
+      - name: Run Unit Tests
+        if: steps.discover-tests.outputs.tests_exist == 'true'
         run: |
-          echo "🧪 Running ${{ steps.find-tests.outputs.test_count }} test file(s)..."
-          pytest -v --tb=short --maxfail=5 --timeout=300 || exit_code=$?
+          echo "🧪 Running Unit Tests..."
+          if [ -d "tests/unit" ]; then
+            pytest tests/unit/ -v --tb=short --timeout=60 || true
+          else
+            echo "⚠️ No tests/unit/ directory found"
+          fi
+
+      - name: Run Integration Tests
+        if: steps.discover-tests.outputs.tests_exist == 'true'
+        run: |
+          echo "🔗 Running Integration Tests..."
+          if [ -d "tests/integration" ]; then
+            pytest tests/integration/ -v --tb=short --timeout=120 || true
+          else
+            echo "⚠️ No tests/integration/ directory found"
+          fi
+
+      - name: Run System Tests
+        if: steps.discover-tests.outputs.tests_exist == 'true'
+        run: |
+          echo "🌐 Running System Tests..."
+          if [ -d "tests/system" ]; then
+            pytest tests/system/ -v --tb=short --timeout=300 || true
+          else
+            echo "⚠️ No tests/system/ directory found"
+          fi
+
+      - name: Run All Tests
+        if: steps.discover-tests.outputs.tests_exist == 'true'
+        run: |
+          echo "🚀 Running Complete Test Suite..."
+          pytest tests/ -v --tb=short --html=test-report.html --self-contained-html || test_exit=$?
           
-          if [ "${exit_code:-0}" -eq 0 ]; then
+          if [ "${test_exit:-0}" -eq 0 ]; then
             echo "✅ All tests passed"
-            exit 0
-          elif [ "${exit_code:-0}" -eq 5 ]; then
+          elif [ "${test_exit:-0}" -eq 5 ]; then
             echo "⚠️ No tests collected"
-            exit 0
           else
-            echo "❌ Tests failed with exit code: ${exit_code}"
-            exit ${exit_code}
+            echo "❌ Some tests failed (exit code: ${test_exit})"
+            exit ${test_exit}
           fi
 
-      - name: Test summary
-        if: always()
+      - name: Handle missing tests
+        if: steps.discover-tests.outputs.tests_exist == 'false'
         run: |
-          if [ "${{ steps.find-tests.outputs.tests_exist }}" == "true" ]; then
-            echo "✅ Test execution completed"
-          else
-            echo "::notice::No tests found. Create test files matching 'test_*.py' or '*_test.py' pattern in the tests/ directory"
-          fi
+          echo "::warning::No test files found in tests/ directory"
+          echo "Expected test structure:"
+          echo "  tests/"
+          echo "  ├── unit/"
+          echo "  │   └── test_*.py"
+          echo "  ├── integration/"
+          echo "  │   └── test_*.py"
+          echo "  └── system/"
+          echo "      └── test_*.py"
+          
+          # Create placeholder report
+          mkdir -p test-reports
+          cat > test-report.html << 'EOF'
+          <!DOCTYPE html>
+          <html><head><title>No Tests</title></head>
+          <body><h1>⚠️ No Tests Found</h1>
+          <p>Please add test files to the tests/ directory.</p></body></html>
+          EOF
 
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: test-report.html
+          retention-days: 30
+
+  # ============================================
+  # STAGE 3: COVERAGE
+  # ============================================
   coverage:
-    name: Code Coverage Report
-    needs: [setup, test]
+    name: "Coverage - Code Coverage Analysis"
+    needs: test
     runs-on: ubuntu-latest
-    if: always()
     env:
       PYTHONPATH: ${{ github.workspace }}
+    
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Restore pip cache
+      - name: Restore cached dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/pip
             ~/.local
-          key: ${{ needs.setup.outputs.cache-key }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
           pip install pytest pytest-cov coverage
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+          [ -f requirements.txt ] && pip install -r requirements.txt || true
 
       - name: Check for tests
         id: check-tests
         run: |
-          test_count=$(find . -type f \( -name 'test_*.py' -o -name '*_test.py' \) ! -path '*/\.*' ! -path '*/__pycache__/*' 2>/dev/null | wc -l)
-          
+          test_count=$(find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | wc -l)
           if [ "$test_count" -gt 0 ]; then
             echo "tests_exist=true" >> $GITHUB_OUTPUT
-            echo "✅ Tests found for coverage analysis"
           else
             echo "tests_exist=false" >> $GITHUB_OUTPUT
-            echo "⚠️ No tests found - will create placeholder report"
           fi
 
       - name: Generate coverage report
         if: steps.check-tests.outputs.tests_exist == 'true'
         run: |
-          echo "📊 Generating coverage report..."
+          echo "📊 Generating code coverage report..."
           
           # Define coverage sources
           COVERAGE_SOURCES=""
-          [ -d "services" ] && COVERAGE_SOURCES="$COVERAGE_SOURCES --cov=services"
-          [ -d "pages" ] && COVERAGE_SOURCES="$COVERAGE_SOURCES --cov=pages"
+          for dir in services pages src app; do
+            [ -d "$dir" ] && COVERAGE_SOURCES="$COVERAGE_SOURCES --cov=$dir"
+          done
           
           if [ -z "$COVERAGE_SOURCES" ]; then
-            echo "Using current directory for coverage"
             COVERAGE_SOURCES="--cov=."
           fi
           
+          # Run coverage
           pytest $COVERAGE_SOURCES \
                  --cov-report=term-missing:skip-covered \
                  --cov-report=html:htmlcov \
                  --cov-report=xml:coverage.xml \
+                 --cov-report=json:coverage.json \
                  --cov-fail-under=0 || true
           
           echo "✅ Coverage report generated"
+
+      - name: Parse coverage percentage
+        if: steps.check-tests.outputs.tests_exist == 'true'
+        id: coverage-pct
+        run: |
+          if [ -f coverage.json ]; then
+            COVERAGE=$(python -c "import json; print(json.load(open('coverage.json'))['totals']['percent_covered'])")
+            echo "percentage=$COVERAGE" >> $GITHUB_OUTPUT
+            echo "📊 Coverage: $COVERAGE%"
+          else
+            echo "percentage=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check coverage threshold
+        if: steps.check-tests.outputs.tests_exist == 'true'
+        run: |
+          COVERAGE="${{ steps.coverage-pct.outputs.percentage }}"
+          THRESHOLD="${{ env.COVERAGE_THRESHOLD }}"
+          
+          echo "================================"
+          echo "Coverage Threshold Check"
+          echo "================================"
+          echo "Current Coverage: $COVERAGE%"
+          echo "Required Threshold: $THRESHOLD%"
+          echo "================================"
+          
+          if (( $(echo "$COVERAGE >= $THRESHOLD" | bc -l) )); then
+            echo "✅ Coverage threshold met!"
+          else
+            echo "⚠️ Coverage below threshold (Need: ${THRESHOLD}%, Got: ${COVERAGE}%)"
+            echo "::warning::Code coverage is ${COVERAGE}% (threshold: ${THRESHOLD}%)"
+          fi
 
       - name: Create placeholder coverage report
         if: steps.check-tests.outputs.tests_exist == 'false'
         run: |
           mkdir -p htmlcov
-          cat > htmlcov/index.html << 'HTMLEOF'
+          cat > htmlcov/index.html << 'EOF'
           <!DOCTYPE html>
           <html lang="en">
           <head>
@@ -281,71 +366,49 @@ jobs:
               }
               .container {
                 background: white;
-                border-radius: 16px;
+                border-radius: 20px;
                 box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-                padding: 40px;
-                max-width: 600px;
+                padding: 50px;
+                max-width: 700px;
                 width: 100%;
               }
-              .icon {
-                font-size: 64px;
-                text-align: center;
-                margin-bottom: 20px;
-              }
-              h1 {
-                color: #f39c12;
-                font-size: 28px;
-                margin-bottom: 20px;
-                text-align: center;
-              }
-              p {
-                color: #555;
-                line-height: 1.6;
-                margin-bottom: 15px;
-              }
+              .icon { font-size: 80px; text-align: center; margin-bottom: 20px; }
+              h1 { color: #f39c12; font-size: 32px; margin-bottom: 20px; text-align: center; }
+              p { color: #555; line-height: 1.8; margin-bottom: 20px; font-size: 16px; }
               .info-box {
-                background: #f8f9fa;
-                border-left: 4px solid #3498db;
-                padding: 15px;
-                margin: 20px 0;
-                border-radius: 4px;
+                background: #e8f4f8;
+                border-left: 5px solid #3498db;
+                padding: 20px;
+                margin: 25px 0;
+                border-radius: 5px;
               }
               .steps {
                 background: #fff3cd;
-                border-left: 4px solid #ffc107;
-                padding: 20px;
-                margin: 20px 0;
-                border-radius: 4px;
+                border-left: 5px solid #ffc107;
+                padding: 25px;
+                margin: 25px 0;
+                border-radius: 5px;
               }
-              .steps h3 {
-                color: #856404;
-                margin-bottom: 15px;
-              }
-              .steps ol {
-                margin-left: 20px;
-                color: #856404;
-              }
-              .steps li {
-                margin: 10px 0;
-              }
+              .steps h3 { color: #856404; margin-bottom: 15px; font-size: 20px; }
+              .steps ol { margin-left: 25px; color: #856404; }
+              .steps li { margin: 12px 0; line-height: 1.6; }
               code {
                 background: #f4f4f4;
-                padding: 2px 8px;
+                padding: 3px 10px;
                 border-radius: 4px;
                 font-family: 'Courier New', monospace;
                 color: #e74c3c;
                 font-size: 14px;
               }
               .metadata {
-                background: #e8f4f8;
-                padding: 15px;
-                border-radius: 8px;
-                margin-top: 20px;
+                background: #f8f9fa;
+                padding: 20px;
+                border-radius: 10px;
+                margin-top: 30px;
                 font-size: 14px;
+                color: #666;
               }
-              .metadata strong {
-                color: #2c3e50;
-              }
+              .metadata strong { color: #2c3e50; }
             </style>
           </head>
           <body>
@@ -357,17 +420,24 @@ jobs:
               
               <div class="info-box">
                 <strong>ℹ️ What is Code Coverage?</strong><br>
-                Code coverage measures which parts of your code are executed during testing. It helps identify untested code and improve test quality.
+                Code coverage measures which parts of your code are executed during testing. 
+                The rubric requires <strong>≥75% coverage</strong> for full marks.
               </div>
               
               <div class="steps">
                 <h3>📝 How to Add Tests</h3>
                 <ol>
-                  <li>Create a <code>tests/</code> directory in your project root</li>
-                  <li>Add test files with the pattern <code>test_*.py</code> or <code>*_test.py</code></li>
-                  <li>Write tests using the <code>pytest</code> framework</li>
-                  <li>Run <code>pytest</code> locally to verify your tests work</li>
-                  <li>Push your changes to trigger the CI/CD pipeline</li>
+                  <li>Create a <code>tests/</code> directory structure:
+                    <ul style="margin-left: 20px; margin-top: 8px;">
+                      <li><code>tests/unit/</code> - Unit tests</li>
+                      <li><code>tests/integration/</code> - Integration tests</li>
+                      <li><code>tests/system/</code> - System tests</li>
+                    </ul>
+                  </li>
+                  <li>Write test files following the pattern <code>test_*.py</code></li>
+                  <li>Use <code>pytest</code> framework for writing tests</li>
+                  <li>Run locally: <code>pytest --cov=src --cov-report=html</code></li>
+                  <li>Push changes to trigger CI/CD pipeline</li>
                 </ol>
               </div>
               
@@ -375,32 +445,12 @@ jobs:
                 <strong>Branch:</strong> ${{ github.ref_name }}<br>
                 <strong>Commit:</strong> ${{ github.sha }}<br>
                 <strong>Workflow Run:</strong> #${{ github.run_number }}<br>
-                <strong>Generated:</strong> $(date -u +"%Y-%m-%d %H:%M:%S UTC")
+                <strong>Timestamp:</strong> $(date -u +"%Y-%m-%d %H:%M:%S UTC")
               </div>
             </div>
           </body>
           </html>
-          HTMLEOF
-          
-          echo "✅ Placeholder coverage report created"
-
-      - name: Display coverage summary
-        if: steps.check-tests.outputs.tests_exist == 'true'
-        run: |
-          if [ -f coverage.xml ]; then
-            echo "📊 Coverage Summary:"
-            python -c "
-          import xml.etree.ElementTree as ET
-          try:
-              tree = ET.parse('coverage.xml')
-              root = tree.getroot()
-              line_rate = float(root.attrib.get('line-rate', 0))
-              coverage_pct = line_rate * 100
-              print(f'Overall Coverage: {coverage_pct:.2f}%')
-          except:
-              print('Could not parse coverage data')
-          " || echo "Coverage data available in artifacts"
-          fi
+          EOF
 
       - name: Upload coverage HTML report
         if: always()
@@ -418,42 +468,53 @@ jobs:
           path: coverage.xml
           retention-days: 30
 
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ "${{ steps.check-tests.outputs.tests_exist }}" == "true" ]; then
+            echo "✅ Coverage analysis completed"
+            echo "📊 Coverage: ${{ steps.coverage-pct.outputs.percentage }}%"
+          else
+            echo "⚠️ Coverage analysis skipped (no tests found)"
+          fi
+
+  # ============================================
+  # STAGE 4: LINT
+  # ============================================
   lint:
-    name: Code Linting
-    needs: setup
+    name: "Lint - Static Code Analysis"
+    needs: build
     runs-on: ubuntu-latest
-    if: always()
     env:
       PYTHONPATH: ${{ github.workspace }}
+    
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Restore pip cache
+      - name: Restore cached dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/pip
             ~/.local
-          key: ${{ needs.setup.outputs.cache-key }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
       - name: Install pylint
-        run: |
-          python -m pip install --upgrade pip
-          pip install pylint
+        run: pip install pylint
 
       - name: Create pylint configuration
         run: |
           cat > .pylintrc << 'PYLINTEOF'
           [MASTER]
-          ignore=tests,.git,__pycache__,.pytest_cache,htmlcov,venv,.venv,env
+          ignore=tests,.git,__pycache__,.pytest_cache,htmlcov,venv,.venv,env,node_modules
           ignore-patterns=test_.*?\.py,.*_test\.py
           
           [MESSAGES CONTROL]
@@ -466,27 +527,35 @@ jobs:
               R0903,  # too-few-public-methods
               R0913,  # too-many-arguments
               W0703,  # broad-except
-              W0621   # redefined-outer-name
+              W0621,  # redefined-outer-name
+              E1101   # no-member (too many false positives)
           
           [FORMAT]
           max-line-length=120
           indent-string='    '
+          expected-line-ending-format=LF
           
           [DESIGN]
           max-args=7
           max-attributes=10
+          max-locals=15
+          
+          [REPORTS]
+          output-format=text
+          reports=yes
+          score=yes
           PYLINTEOF
           
           echo "✅ Pylint configuration created"
 
-      - name: Find Python directories
+      - name: Find Python source directories
         id: find-dirs
         run: |
           DIRS_TO_LINT=""
           
-          for dir in services pages app src; do
+          for dir in services pages src app; do
             if [ -d "$dir" ]; then
-              py_count=$(find "$dir" -name "*.py" -type f ! -path "*/.*" ! -path "*/__pycache__/*" 2>/dev/null | wc -l)
+              py_count=$(find "$dir" -name "*.py" -type f ! -path "*/test*" ! -path "*/__pycache__/*" 2>/dev/null | wc -l)
               if [ "$py_count" -gt 0 ]; then
                 DIRS_TO_LINT="$DIRS_TO_LINT $dir"
                 echo "✅ Found $py_count Python files in $dir/"
@@ -496,7 +565,7 @@ jobs:
           
           if [ -z "$DIRS_TO_LINT" ]; then
             echo "has_python=false" >> $GITHUB_OUTPUT
-            echo "⚠️ No Python directories found to lint"
+            echo "⚠️ No Python source directories found"
           else
             echo "has_python=true" >> $GITHUB_OUTPUT
             echo "directories=$DIRS_TO_LINT" >> $GITHUB_OUTPUT
@@ -505,44 +574,95 @@ jobs:
 
       - name: Run pylint
         if: steps.find-dirs.outputs.has_python == 'true'
+        id: pylint-run
         run: |
-          echo "📝 Running pylint..."
+          echo "📝 Running pylint static analysis..."
           
           {
-            echo "# Pylint Report"
+            echo "# Pylint Code Quality Report"
+            echo "================================"
             echo "Generated: $(date -u +"%Y-%m-%d %H:%M:%S UTC")"
             echo "Branch: ${{ github.ref_name }}"
             echo "Commit: ${{ github.sha }}"
             echo ""
-            echo "---"
+            echo "================================"
             echo ""
           } > pylint-report.txt
           
+          TOTAL_SCORE=0
+          DIR_COUNT=0
+          
           for dir in ${{ steps.find-dirs.outputs.directories }}; do
-            echo "Linting $dir/..."
+            echo "Analyzing $dir/..."
             {
-              echo "## Linting: $dir/"
+              echo "## Analysis: $dir/"
               echo ""
-              pylint "$dir/" --output-format=text --exit-zero 2>&1
+              pylint "$dir/" --output-format=text 2>&1 || true
               echo ""
               echo "---"
               echo ""
             } >> pylint-report.txt
+            
+            # Extract score
+            SCORE=$(pylint "$dir/" --output-format=text 2>&1 | grep -oP 'rated at \K[0-9.]+' || echo "0")
+            TOTAL_SCORE=$(echo "$TOTAL_SCORE + $SCORE" | bc)
+            DIR_COUNT=$((DIR_COUNT + 1))
           done
           
-          echo "✅ Pylint analysis completed"
+          # Calculate average score
+          if [ "$DIR_COUNT" -gt 0 ]; then
+            AVG_SCORE=$(echo "scale=2; $TOTAL_SCORE / $DIR_COUNT" | bc)
+          else
+            AVG_SCORE="0"
+          fi
+          
+          echo "average_score=$AVG_SCORE" >> $GITHUB_OUTPUT
+          
+          {
+            echo ""
+            echo "================================"
+            echo "OVERALL SCORE: $AVG_SCORE / 10.0"
+            echo "THRESHOLD: ${{ env.LINT_THRESHOLD }} / 10.0"
+            echo "================================"
+          } >> pylint-report.txt
+          
+          echo "📊 Pylint Score: $AVG_SCORE / 10.0"
+
+      - name: Check lint threshold
+        if: steps.find-dirs.outputs.has_python == 'true'
+        run: |
+          SCORE="${{ steps.pylint-run.outputs.average_score }}"
+          THRESHOLD="${{ env.LINT_THRESHOLD }}"
+          
+          echo "================================"
+          echo "Lint Quality Gate"
+          echo "================================"
+          echo "Current Score: $SCORE / 10.0"
+          echo "Required Threshold: $THRESHOLD / 10.0"
+          echo "================================"
+          
+          if (( $(echo "$SCORE >= $THRESHOLD" | bc -l) )); then
+            echo "✅ Lint quality gate passed!"
+          else
+            echo "⚠️ Lint score below threshold"
+            echo "::warning::Pylint score is $SCORE (threshold: $THRESHOLD)"
+          fi
 
       - name: Create placeholder lint report
         if: steps.find-dirs.outputs.has_python == 'false'
         run: |
           cat > pylint-report.txt << 'LINTEOF'
-          # Pylint Report
+          # Pylint Code Quality Report
+          ================================
           
-          ⚠️ No Python source directories found to lint.
+          ⚠️ No Python source code found to analyze.
           
-          Searched directories: services, pages, app, src
+          Searched directories: services, pages, src, app
           
-          If your Python code is in a different directory, please update the workflow.
+          Please ensure your Python source code is in one of these directories.
+          Test files (test_*.py, *_test.py) are automatically excluded from linting.
+          
+          ================================
           LINTEOF
           
           echo "⚠️ Created placeholder lint report"
@@ -555,55 +675,59 @@ jobs:
           path: pylint-report.txt
           retention-days: 30
 
+  # ============================================
+  # STAGE 5: SECURITY
+  # ============================================
   security:
-    name: Security Scan
-    needs: setup
+    name: "Security - Vulnerability Scan"
+    needs: build
     runs-on: ubuntu-latest
-    if: always()
     env:
       PYTHONPATH: ${{ github.workspace }}
+    
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Restore pip cache
+      - name: Restore cached dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/pip
             ~/.local
-          key: ${{ needs.setup.outputs.cache-key }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
-      - name: Install bandit
+      - name: Install security scanners
         run: |
-          python -m pip install --upgrade pip
           pip install bandit[toml]
+          pip install safety
+          echo "✅ Security tools installed"
 
       - name: Find Python directories for scanning
         id: find-scan-dirs
         run: |
           SCAN_DIRS=""
           
-          for dir in services pages app src; do
+          for dir in services pages src app; do
             if [ -d "$dir" ]; then
-              py_count=$(find "$dir" -name "*.py" -type f ! -path "*/.*" ! -path "*/__pycache__/*" ! -path "*/tests/*" 2>/dev/null | wc -l)
+              py_count=$(find "$dir" -name "*.py" -type f ! -path "*/test*" ! -path "*/__pycache__/*" 2>/dev/null | wc -l)
               if [ "$py_count" -gt 0 ]; then
                 SCAN_DIRS="$SCAN_DIRS $dir"
-                echo "✅ Will scan $dir/ ($py_count Python files)"
+                echo "✅ Will scan $dir/ ($py_count files)"
               fi
             fi
           done
           
           if [ -z "$SCAN_DIRS" ]; then
             echo "has_code=false" >> $GITHUB_OUTPUT
-            echo "⚠️ No Python code found to scan"
+            echo "⚠️ No Python code found"
           else
             echo "has_code=true" >> $GITHUB_OUTPUT
             echo "scan_dirs=$SCAN_DIRS" >> $GITHUB_OUTPUT
@@ -613,24 +737,72 @@ jobs:
       - name: Run Bandit security scan
         if: steps.find-scan-dirs.outputs.has_code == 'true'
         run: |
-          echo "🔒 Running Bandit security scan..."
+          echo "🔒 Running Bandit security analysis..."
           
-          # JSON output
+          # JSON output for parsing
           bandit -r ${{ steps.find-scan-dirs.outputs.scan_dirs }} \
                  -f json -o bandit-report.json \
                  --exit-zero \
                  --skip B101,B601 || true
           
-          # Console output
+          # Human-readable output
           echo ""
-          echo "Security Scan Results:"
+          echo "================================"
+          echo "Security Scan Results"
+          echo "================================"
           bandit -r ${{ steps.find-scan-dirs.outputs.scan_dirs }} \
                  -f screen \
                  --exit-zero \
                  --skip B101,B601 || true
           
-          echo ""
-          echo "✅ Security scan completed"
+          echo "✅ Bandit scan completed"
+
+      - name: Run Safety dependency check
+        if: steps.find-scan-dirs.outputs.has_code == 'true'
+        continue-on-error: true
+        run: |
+          echo "🔍 Checking dependencies for known vulnerabilities..."
+          
+          if [ -f requirements.txt ]; then
+            safety check --json --output safety-report.json || true
+            safety check || true
+            echo "✅ Safety scan completed"
+          else
+            echo "⚠️ No requirements.txt found - skipping dependency check"
+          fi
+
+      - name: Parse security results
+        if: steps.find-scan-dirs.outputs.has_code == 'true'
+        run: |
+          if [ -f bandit-report.json ]; then
+            echo "📊 Security Scan Summary:"
+            python -c "
+          import json
+          try:
+              with open('bandit-report.json', 'r') as f:
+                  data = json.load(f)
+              metrics = data.get('metrics', {}).get('_totals', {})
+              high = metrics.get('SEVERITY.HIGH', 0)
+              medium = metrics.get('SEVERITY.MEDIUM', 0)
+              low = metrics.get('SEVERITY.LOW', 0)
+              
+              print('================================')
+              print(f'High Severity Issues: {high}')
+              print(f'Medium Severity Issues: {medium}')
+              print(f'Low Severity Issues: {low}')
+              print('================================')
+              
+              if high > 0:
+                  print('⚠️ WARNING: High severity issues found!')
+                  print('Please review the security report.')
+              elif medium > 0:
+                  print('⚠️ Medium severity issues found - review recommended')
+              else:
+                  print('✅ No high or medium severity issues detected')
+          except Exception as e:
+              print(f'Could not parse security report: {e}')
+          " || echo "Security report parsing failed"
+          fi
 
       - name: Create placeholder security report
         if: steps.find-scan-dirs.outputs.has_code == 'false'
@@ -653,217 +825,3 @@ jobs:
                 "nosec": 0
               }
             },
-            "results": []
-          }
-          JSONEOF
-          
-          echo "⚠️ Created placeholder security report (no Python code found)"
-
-      - name: Parse security results
-        if: always()
-        run: |
-          if [ -f bandit-report.json ]; then
-            echo "📊 Security Scan Summary:"
-            python -c "
-          import json
-          try:
-              with open('bandit-report.json', 'r') as f:
-                  data = json.load(f)
-              metrics = data.get('metrics', {}).get('_totals', {})
-              high = metrics.get('SEVERITY.HIGH', 0)
-              medium = metrics.get('SEVERITY.MEDIUM', 0)
-              low = metrics.get('SEVERITY.LOW', 0)
-              print(f'High Severity Issues: {high}')
-              print(f'Medium Severity Issues: {medium}')
-              print(f'Low Severity Issues: {low}')
-              if high > 0:
-                  print('⚠️ High severity issues found - please review!')
-          except Exception as e:
-              print(f'Could not parse security report: {e}')
-          " || echo "Security report available in artifacts"
-          fi
-
-      - name: Upload bandit report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bandit-security-report
-          path: bandit-report.json
-          retention-days: 30
-
-  deploy:
-    name: Create Deployment Package
-    needs: [test, coverage, lint, security]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/developer'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: ./ci-artifacts
-        continue-on-error: true
-
-      - name: Prepare deployment directory
-        run: |
-          echo "📦 Preparing deployment package..."
-          mkdir -p deployment/reports
-          
-          # Copy source code
-          echo "Copying source files..."
-          for dir in services pages assets db static templates; do
-            if [ -d "$dir" ]; then
-              cp -r "$dir" deployment/
-              echo "  ✅ $dir/ copied"
-            fi
-          done
-          
-          # Copy configuration files
-          echo "Copying configuration files..."
-          for file in requirements.txt README.md app.py .env.example setup.py pyproject.toml; do
-            if [ -f "$file" ]; then
-              cp "$file" deployment/
-              echo "  ✅ $file copied"
-            fi
-          done
-
-      - name: Create deployment metadata
-        run: |
-          cat > deployment/DEPLOYMENT_INFO.md << 'MDEOF'
-          # Deployment Package Information
-          
-          ## Build Details
-          - **Branch**: ${{ github.ref_name }}
-          - **Commit**: `${{ github.sha }}`
-          - **Short SHA**: `${{ github.sha }}`.substring(0,7)
-          - **Author**: ${{ github.actor }}
-          - **Timestamp**: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          - **Workflow Run**: #${{ github.run_number }}
-          - **Repository**: ${{ github.repository }}
-          
-          ## Pipeline Status
-          - ✅ Setup: Completed
-          - ✅ Tests: Completed
-          - ✅ Coverage: Generated
-          - ✅ Lint: Completed
-          - ✅ Security Scan: Completed
-          
-          ## Contents
-          This package contains:
-          - Application source code
-          - Configuration files
-          - Test reports and coverage data
-          - Security scan results
-          - Linting reports
-          
-          ## Deployment Instructions
-          1. Extract the deployment package
-          2. Review the reports in the `reports/` directory
-          3. Install dependencies: `pip install -r requirements.txt`
-          4. Configure environment variables
-          5. Run the application
-          
-          ---
-          Generated by GitHub Actions CI/CD Pipeline
-          MDEOF
-          
-          echo "✅ Deployment metadata created"
-
-      - name: Copy CI reports
-        run: |
-          if [ -d "ci-artifacts" ]; then
-            echo "📋 Copying CI reports..."
-            cp -r ci-artifacts/* deployment/reports/ 2>/dev/null || true
-            echo "✅ Reports copied to deployment package"
-          fi
-
-      - name: Create deployment package
-        run: |
-          echo "🗜️ Creating deployment archive..."
-          
-          cd deployment
-          
-          # Create zip excluding unnecessary files
-          zip -r ../deployment-package.zip . \
-              -x "*.pyc" \
-              -x "*__pycache__/*" \
-              -x "*.pytest_cache/*" \
-              -x "*.git/*" \
-              -x "*.DS_Store" \
-              -x "*node_modules/*" \
-              -x "*.env" \
-              -q
-          
-          cd ..
-          
-          # Display package info
-          echo ""
-          echo "📦 Package Details:"
-          ls -lh deployment-package.zip
-          echo ""
-          echo "📋 Package Contents (first 30 items):"
-          unzip -l deployment-package.zip | head -35
-          echo ""
-          echo "✅ Deployment package created successfully"
-
-      - name: Upload deployment package
-        uses: actions/upload-artifact@v4
-        with:
-          name: deployment-package-${{ github.run_number }}
-          path: deployment-package.zip
-          retention-days: 90
-          compression-level: 0
-
-      - name: Generate deployment summary
-        run: |
-          cat >> $GITHUB_STEP_SUMMARY << 'SUMMARYEOF'
-          ## 🚀 Deployment Package Ready
-          
-          ### Package Information
-          | Property | Value |
-          |----------|-------|
-          | **Branch** | `${{ github.ref_name }}` |
-          | **Commit** | `${{ github.sha }}` |
-          | **Author** | ${{ github.actor }} |
-          | **Build Number** | #${{ github.run_number }} |
-          | **Timestamp** | $(date -u +"%Y-%m-%d %H:%M:%S UTC") |
-          
-          ### 📥 Download
-          The deployment package is available in the **Artifacts** section of this workflow run.
-          
-          **Artifact Name**: `deployment-package-${{ github.run_number }}.zip`
-          
-          ### 📊 Pipeline Results
-          - ✅ All quality checks passed
-          - ✅ Security scan completed
-          - ✅ Code coverage generated
-          - ✅ Linting completed
-          
-          ### 🎯 Next Steps
-          1. Download the deployment package from artifacts
-          2. Review the included reports
-          3. Deploy to your target environment
-          4. Monitor application performance
-          
-          ---
-          *Package retention: 90 days*
-          SUMMARYEOF
-          
-          echo "✅ Deployment summary generated"
-
-      - name: Success notification
-        run: |
-          echo "════════════════════════════════════"
-          echo "  ✅ CI/CD PIPELINE COMPLETED"
-          echo "════════════════════════════════════"
-          echo ""
-          echo "Branch:  ${{ github.ref_name }}"
-          echo "Commit:  ${{ github.sha }}"
-          echo "Package: deployment-package-${{ github.run_number }}.zip"
-          echo ""
-          echo "All jobs completed successfully! 🎉"
-          echo "════════════════════════════════════"
