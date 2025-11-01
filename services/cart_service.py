@@ -1,5 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
-from services.db import fetch_all, fetch_one, execute, executemany  # ✅ fixed import
+import services.db as db
+ # ✅ fixed import
 from typing import List, Dict
 
 
