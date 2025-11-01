@@ -2,18 +2,18 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [developer, "feature/*"]
+    branches: [developer, main, "feature/*"]
   pull_request:
-    branches: [developer]
+    branches: [developer, main]
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  setup:
+    name: Setup and Install Dependencies
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -22,11 +22,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: 'pip'
 
-      - name: Cache pip
+      - name: Cache dependencies
         uses: actions/cache@v4
+        id: cache-deps
         with:
-          path: ~/.cache/pip
+          path: |
+            ~/.cache/pip
+            .venv
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
@@ -34,145 +38,307 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install pytest pytest-cov pylint bandit
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
-          else
-            echo "No requirements.txt found — continuing"
           fi
-          pip install pytest pytest-cov pylint bandit
 
   test:
-    needs: build
+    name: Run Unit Tests
+    needs: setup
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - uses: actions/cache@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: ~/.cache/pip
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Restore dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            .venv
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
-      - name: Install test deps
+
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          [ -f requirements.txt ] && pip install -r requirements.txt || true
           pip install pytest
-      - name: Run unit tests
-        shell: bash
-        run: |
-          set -e
-          pytest -q
-          rc=$?
-          if [ $rc -eq 5 ]; then
-            echo "No tests collected — marking as success."
-            exit 0
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
           fi
-          exit $rc
+
+      - name: Check for tests
+        id: check-tests
+        run: |
+          if [ -d "tests" ] && [ "$(find tests -name 'test_*.py' -o -name '*_test.py' | wc -l)" -gt 0 ]; then
+            echo "tests_exist=true" >> $GITHUB_OUTPUT
+          else
+            echo "tests_exist=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run unit tests
+        if: steps.check-tests.outputs.tests_exist == 'true'
+        run: |
+          pytest -v --tb=short
+        continue-on-error: false
+
+      - name: Skip tests notification
+        if: steps.check-tests.outputs.tests_exist == 'false'
+        run: |
+          echo "⚠️ No tests found in tests/ directory - skipping test execution"
+          echo "Create test files with pattern: test_*.py or *_test.py"
 
   coverage:
+    name: Code Coverage Report
     needs: test
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - uses: actions/cache@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: ~/.cache/pip
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Restore dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            .venv
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
-      - name: Install coverage deps
+
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          [ -f requirements.txt ] && pip install -r requirements.txt || true
           pip install pytest pytest-cov
-      - name: Generate coverage report
-        shell: bash
-        run: |
-          set -e
-          pytest --cov=services --cov-report=term-missing --cov-report=html --cov-report=xml
-          rc=$?
-          if [ $rc -eq 5 ]; then
-            echo "No tests collected — creating empty htmlcov to satisfy artifact upload."
-            mkdir -p htmlcov && echo "<html><body>No tests</body></html>" > htmlcov/index.html
-            exit 0
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
           fi
-          exit $rc
-      - name: Upload coverage report
-        if: always()
+
+      - name: Check for tests
+        id: check-tests
+        run: |
+          if [ -d "tests" ] && [ "$(find tests -name 'test_*.py' -o -name '*_test.py' | wc -l)" -gt 0 ]; then
+            echo "tests_exist=true" >> $GITHUB_OUTPUT
+          else
+            echo "tests_exist=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate coverage report
+        if: steps.check-tests.outputs.tests_exist == 'true'
+        run: |
+          pytest --cov=services --cov=pages \
+                 --cov-report=term-missing \
+                 --cov-report=html \
+                 --cov-report=xml \
+                 --cov-fail-under=0
+        continue-on-error: true
+
+      - name: Create placeholder coverage
+        if: steps.check-tests.outputs.tests_exist == 'false'
+        run: |
+          mkdir -p htmlcov
+          cat > htmlcov/index.html << 'EOF'
+          <!DOCTYPE html>
+          <html>
+          <head><title>No Coverage Data</title></head>
+          <body>
+            <h1>⚠️ No Tests Found</h1>
+            <p>Coverage report could not be generated because no test files were found.</p>
+            <p>Create test files in the <code>tests/</code> directory.</p>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload coverage HTML report
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-html
+          name: coverage-html-report
           path: htmlcov/
+          retention-days: 30
+
+      - name: Upload coverage XML report
+        if: steps.check-tests.outputs.tests_exist == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml-report
+          path: coverage.xml
+          retention-days: 30
 
   lint:
-    needs: coverage
+    name: Code Linting
+    needs: setup
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - uses: actions/cache@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: ~/.cache/pip
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Restore dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            .venv
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
+
       - name: Install pylint
         run: |
           python -m pip install --upgrade pip
           pip install pylint
-      - name: Run pylint
+
+      - name: Run pylint on services
         run: |
-          echo "Running pylint…"
-          pylint services/ --exit-zero
+          if [ -d "services" ]; then
+            echo "📝 Running pylint on services/"
+            pylint services/ --exit-zero --output-format=text | tee pylint-report.txt
+          else
+            echo "⚠️ services/ directory not found"
+          fi
+        continue-on-error: true
+
+      - name: Run pylint on pages
+        run: |
+          if [ -d "pages" ]; then
+            echo "📝 Running pylint on pages/"
+            pylint pages/ --exit-zero --output-format=text | tee -a pylint-report.txt
+          else
+            echo "⚠️ pages/ directory not found"
+          fi
+        continue-on-error: true
+
+      - name: Upload pylint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pylint-report
+          path: pylint-report.txt
+          retention-days: 30
 
   security:
-    needs: lint
+    name: Security Scan
+    needs: setup
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - uses: actions/cache@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          path: ~/.cache/pip
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Restore dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            .venv
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
+
       - name: Install bandit
         run: |
           python -m pip install --upgrade pip
-          pip install bandit
-      - name: Run Bandit
+          pip install bandit[toml]
+
+      - name: Run Bandit security scan
         run: |
-          bandit -r services/ -f json -o bandit-report.json || true
+          echo "🔒 Running security scan with Bandit..."
+          bandit -r services/ pages/ -f json -o bandit-report.json || true
+          bandit -r services/ pages/ -f screen
+
       - name: Upload bandit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bandit-report
+          name: bandit-security-report
           path: bandit-report.json
+          retention-days: 30
 
   deploy:
-    needs: [coverage, lint, security]
+    name: Create Deployment Package
+    needs: [test, coverage, lint, security]
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: . }
+    if: github.ref == 'refs/heads/developer' || github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+
       - name: Create deployment package
         run: |
-          zip -r deployment-package.zip services/ tests/ htmlcov/ bandit-report.json README.md requirements.txt || \
-          zip -r deployment-package.zip services/ README.md requirements.txt
+          echo "📦 Creating deployment package..."
+          
+          # Create deployment directory structure
+          mkdir -p deployment
+          
+          # Copy source code
+          cp -r services deployment/ 2>/dev/null || echo "No services directory"
+          cp -r pages deployment/ 2>/dev/null || echo "No pages directory"
+          cp -r assets deployment/ 2>/dev/null || echo "No assets directory"
+          
+          # Copy configuration files
+          cp requirements.txt deployment/ 2>/dev/null || echo "No requirements.txt"
+          cp README.md deployment/ 2>/dev/null || echo "No README.md"
+          cp app.py deployment/ 2>/dev/null || echo "No app.py"
+          
+          # Copy reports if they exist
+          cp -r artifacts/* deployment/ 2>/dev/null || echo "No artifacts to copy"
+          
+          # Create zip package
+          cd deployment
+          zip -r ../deployment-package.zip . -x "*.pyc" -x "__pycache__/*" -x "*.pytest_cache/*"
+          cd ..
+          
+          echo "✅ Deployment package created successfully"
+
       - name: Upload deployment artifact
         uses: actions/upload-artifact@v4
         with:
-          name: deployment-artifact
+          name: deployment-package
           path: deployment-package.zip
+          retention-days: 90
+
+      - name: Deployment summary
+        run: |
+          echo "## 🚀 Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch**: ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Package**: deployment-package.zip" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ✅ Ready for deployment" >> $GITHUB_STEP_SUMMARY
