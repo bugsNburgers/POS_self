@@ -2,18 +2,18 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ developer, feature/* ]
+    branches: [developer, "feature/*"]
   pull_request:
-    branches: [ developer ]
+    branches: [developer]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -23,77 +23,88 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
       - name: Install dependencies
         run: |
-          echo "Current directory:" $(pwd)
-          echo "Listing files..."
-          ls -al
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then
-            echo "Installing dependencies from requirements.txt..."
             pip install -r requirements.txt
           else
-            echo "⚠️ No requirements.txt found. Skipping..."
+            echo "No requirements.txt found — continuing"
           fi
           pip install pytest pytest-cov pylint bandit
 
   test:
     needs: build
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
         with:
-          python-version: "3.12"
-
-      - name: Install test dependencies
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+      - name: Install test deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          [ -f requirements.txt ] && pip install -r requirements.txt || true
           pip install pytest
-
       - name: Run unit tests
+        shell: bash
         run: |
-          echo "Running unit tests..."
-          pytest --maxfail=1 --disable-warnings -q || echo "⚠️ No tests found."
+          set -e
+          pytest -q
+          rc=$?
+          if [ $rc -eq 5 ]; then
+            echo "No tests collected — marking as success."
+            exit 0
+          fi
+          exit $rc
 
   coverage:
     needs: test
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
         with:
-          python-version: "3.12"
-
-      - name: Install coverage dependencies
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+      - name: Install coverage deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          [ -f requirements.txt ] && pip install -r requirements.txt || true
           pip install pytest pytest-cov
-
       - name: Generate coverage report
+        shell: bash
         run: |
-          echo "Generating coverage report..."
-          pytest --cov=services --cov-report=html
-
+          set -e
+          pytest --cov=services --cov-report=term-missing --cov-report=html --cov-report=xml
+          rc=$?
+          if [ $rc -eq 5 ]; then
+            echo "No tests collected — creating empty htmlcov to satisfy artifact upload."
+            mkdir -p htmlcov && echo "<html><body>No tests</body></html>" > htmlcov/index.html
+            exit 0
+          fi
+          exit $rc
       - name: Upload coverage report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: coverage-html
@@ -102,58 +113,49 @@ jobs:
   lint:
     needs: coverage
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
         with:
-          python-version: "3.12"
-
-      - name: Install lint dependencies
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+      - name: Install pylint
         run: |
           python -m pip install --upgrade pip
           pip install pylint
-
       - name: Run pylint
         run: |
-          echo "Running pylint..."
+          echo "Running pylint…"
           pylint services/ --exit-zero
 
   security:
     needs: lint
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v4
         with:
-          python-version: "3.12"
-
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
       - name: Install bandit
         run: |
           python -m pip install --upgrade pip
           pip install bandit
-
-      - name: Run Bandit security scan
+      - name: Run Bandit
         run: |
-          echo "Running Bandit security scan..."
           bandit -r services/ -f json -o bandit-report.json || true
-
       - name: Upload bandit report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bandit-report
@@ -162,20 +164,13 @@ jobs:
   deploy:
     needs: [coverage, lint, security]
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    env:
-      PYTHONPATH: .
+    env: { PYTHONPATH: . }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Create deployment package
         run: |
-          echo "Creating deployment package..."
-          zip -r deployment-package.zip services/ tests/ htmlcov/ bandit-report.json README.md requirements.txt
-
+          zip -r deployment-package.zip services/ tests/ htmlcov/ bandit-report.json README.md requirements.txt || \
+          zip -r deployment-package.zip services/ README.md requirements.txt
       - name: Upload deployment artifact
         uses: actions/upload-artifact@v4
         with:
