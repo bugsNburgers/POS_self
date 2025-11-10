@@ -1,13 +1,22 @@
+import pytest
 from decimal import Decimal
 from services import payment_service
 
-def test_user_acceptance_payment_flow(monkeypatch):
-    class DummyDB:
-        def __init__(self):
-            self.commands = []
-        def execute(self, q, args=None): self.commands.append(q); return 1
-        def fetch_all(self, q, args=None): return [{"product_id": 1, "qty": 1}]
+class DummyDB:
+    def __init__(self):
+        self.executed = []
+        self.data = [{"product_id": 1, "qty": 1}]
+
+    def execute(self, query, args=None):
+        self.executed.append(query)
+        return 1
+
+    def fetch_all(self, query, args=None):
+        return self.data
+
+def test_user_acceptance_payment(monkeypatch):
     db = DummyDB()
     monkeypatch.setattr(payment_service, "db", db)
-    res = payment_service.process_card_or_upi(1, Decimal("100.00"), "UPI")
-    assert res["status"] in ["APPROVED", "DECLINED"]
+    result = payment_service.process_cash(1, Decimal("10.00"), Decimal("20.00"))
+    assert result["status"] == "APPROVED"
+    assert "change" in result
