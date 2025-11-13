@@ -1,6 +1,5 @@
 # US-016, US-019: Performance Monitoring and Error Logging
 import time
-import json
 import traceback
 from functools import wraps
 from services import db
@@ -12,12 +11,10 @@ def log_performance(transaction_type, receipt_id=None):
         def wrapper(*args, **kwargs):
             start_time = time.time()
             status = 'SUCCESS'
-            result = None
-            
+
             try:
-                result = func(*args, **kwargs)
-                return result
-            except Exception as e:
+                return func(*args, **kwargs)
+            except Exception:
                 status = 'FAILED'
                 raise
             finally:
@@ -30,7 +27,7 @@ def log_performance(transaction_type, receipt_id=None):
                            VALUES (%s, %s, %s, %s)""",
                         (transaction_type, receipt_id, duration_ms, status)
                     )
-                except:
+                except Exception:
                     pass  # Don't fail the transaction if logging fails
         
         return wrapper
@@ -59,7 +56,7 @@ def log_error(error_type, error_message, user_id=None, receipt_id=None, severity
                VALUES (%s, %s, %s, %s, %s, %s)""",
             (error_type, error_message, stack, user_id, receipt_id, severity)
         )
-    except Exception as e:
+    except Exception:
         # Fallback logging to file if database fails
         with open('error_log_fallback.txt', 'a') as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} - {error_type}: {error_message}\n")
