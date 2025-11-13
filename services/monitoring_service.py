@@ -15,7 +15,7 @@ from functools import wraps
 from typing import Any, Callable, List, Optional
 from datetime import datetime, timedelta
 
-from services import db
+from services import db  # pylint: disable=import-error
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ def log_performance(transaction_type: str, receipt_id: Optional[str] = None) -> 
     """Decorator to measure and log transaction performance.
 
     The decorator records duration (ms) and stores a lightweight record in
-    `performance_logs`. Failures during logging are swallowed to avoid
+    performance_logs. Failures during logging are swallowed to avoid
     impacting the primary transaction.
     """
 
@@ -49,7 +49,7 @@ def log_performance(transaction_type: str, receipt_id: Optional[str] = None) -> 
             try:
                 return func(*args, **kwargs)
             except Exception:  # allow caller to handle the exception
-                # Intentionally broad: we only change `status` and re-raise.
+                # Intentionally broad: we only change status and re-raise.
                 # pylint: disable=broad-except
                 status = "FAILED"
                 raise
@@ -111,7 +111,7 @@ def log_error(
         logger.debug("Logged error to fallback file: %s", error_type)
 
 def get_performance_stats(days: int = 7) -> List[dict]:
-    """Get performance statistics for the last `days` days."""
+    """Get performance statistics for the last days days."""
 
     start_date = datetime.now() - timedelta(days=days)
 
@@ -182,7 +182,7 @@ def resolve_error(error_id: int) -> None:
     )
 
 def get_error_stats(days: int = 7) -> List[dict]:
-    """Return aggregated error statistics for the last `days` days."""
+    """Return aggregated error statistics for the last days days."""
 
     start_date = datetime.now() - timedelta(days=days)
 
@@ -211,13 +211,8 @@ class ErrorLogger:
         ...
     """
 
-    def __init__(
-        self,
-        error_type: str,
-        user_id: Optional[int] = None,
-        receipt_id: Optional[int] = None,
-        severity: str = "MEDIUM",
-    ) -> None:
+    def __init__(self, error_type: str, user_id: Optional[int] = None, receipt_id: Optional[int] = None,
+                 severity: str = "MEDIUM") -> None:
         self.error_type = error_type
         self.user_id = user_id
         self.receipt_id = receipt_id
@@ -226,10 +221,13 @@ class ErrorLogger:
     def __enter__(self) -> "ErrorLogger":
         return self
 
-    def __exit__(
-        self, exc_type: Optional[type], exc_val: Optional[BaseException], exc_tb: Optional[object]
-    ) -> bool:
-        # If an exception occurred, log it and allow it to propagate
+    def __exit__(self, exc_type: Optional[type], exc_val: Optional[BaseException], _exc_tb: Optional[object]) -> bool:
+        """Log exception details (if any) and do not suppress the exception.
+
+        The exc_tb argument is intentionally unused but present to satisfy the
+        context manager protocol. We prefix it with an underscore to silence
+        unused-argument lint warnings.
+        """
         if exc_type is not None and exc_val is not None:
             log_error(
                 self.error_type,
@@ -238,4 +236,5 @@ class ErrorLogger:
                 self.receipt_id,
                 self.severity,
             )
+
         return False  # Don't suppress the exception
