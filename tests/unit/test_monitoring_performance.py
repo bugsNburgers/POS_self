@@ -1,10 +1,32 @@
 """TC-026: Transaction performance must finish within the five second target."""
 from collections import deque
+import importlib
+
+import mysql.connector.pooling
+import pytest
 
 
-def test_log_performance_records_success_under_threshold(monkeypatch, monitoring_service_module):
+@pytest.fixture
+def monitoring_service(monkeypatch):
+    """Load monitoring_service with a dummy DB pool so tests stay isolated."""
+
+    class DummyPool:
+        def get_connection(self):
+            raise RuntimeError("Database access is not available in tests")
+
+    monkeypatch.setattr(
+        mysql.connector.pooling,
+        "MySQLConnectionPool",
+        lambda *args, **kwargs: DummyPool(),
+    )
+
+    import services.monitoring_service as module
+    importlib.reload(module)
+    return module
+
+
+def test_log_performance_records_success_under_threshold(monkeypatch, monitoring_service):
     """Ensure fast transactions record SUCCESS with a sub-5s duration."""
-    monitoring_service = monitoring_service_module
     recorded = {}
 
     def fake_execute(query, params):

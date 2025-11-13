@@ -1,9 +1,31 @@
 """TC-030: Validate error handling when persistence fails."""
+import importlib
+
+import mysql.connector.pooling
+import pytest
 
 
-def test_log_error_falls_back_to_file(monkeypatch, tmp_path, monitoring_service_module):
+@pytest.fixture
+def monitoring_service(monkeypatch):
+    """Load monitoring_service while blocking real database calls."""
+
+    class DummyPool:
+        def get_connection(self):
+            raise RuntimeError("Database access is not available in tests")
+
+    monkeypatch.setattr(
+        mysql.connector.pooling,
+        "MySQLConnectionPool",
+        lambda *args, **kwargs: DummyPool(),
+    )
+
+    import services.monitoring_service as module
+    importlib.reload(module)
+    return module
+
+
+def test_log_error_falls_back_to_file(monkeypatch, tmp_path, monitoring_service):
     """Ensure error logging survives DB outages by writing to fallback storage."""
-    monitoring_service = monitoring_service_module
 
     def failing_execute(*args, **kwargs):
         raise RuntimeError("database offline")
