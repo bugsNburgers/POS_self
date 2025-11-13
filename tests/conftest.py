@@ -1,34 +1,34 @@
-"""Test configuration and shared fixtures."""
-from __future__ import annotations
-
-import importlib
+import os
 import sys
+import importlib
 from pathlib import Path
 
 import mysql.connector.pooling
 import pytest
 
-# Ensure project root is importable when pytest runs from any subdirectory.
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+# --- Your friend's original setup (untouched) ---
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
 
-
+# --- Your fixture (added without modifying their behavior) ---
 @pytest.fixture
 def monitoring_service_module(monkeypatch):
     """Load monitoring_service with a stubbed MySQL pool."""
 
     class DummyPool:
-        def get_connection(self):  # pragma: no cover - should not be called
+        def get_connection(self):
+            # Prevent real DB connections during tests
             raise RuntimeError("Database access is not available in tests")
 
+    # Patch the MySQL pool factory to return the dummy pool
     monkeypatch.setattr(
         mysql.connector.pooling,
         "MySQLConnectionPool",
         lambda *args, **kwargs: DummyPool(),
     )
 
-    # Clear cached modules so we import with the patched pool.
+    # Clear any cached versions so imports reload cleanly
     sys.modules.pop("services.db", None)
     sys.modules.pop("services.monitoring_service", None)
 
