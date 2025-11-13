@@ -1,7 +1,7 @@
 """TC-030: Validate error handling when persistence fails."""
 import importlib
-
-import mysql.connector.pooling
+import sys
+from types import ModuleType
 import pytest
 
 
@@ -13,11 +13,23 @@ def monitoring_service(monkeypatch):
         def get_connection(self):
             raise RuntimeError("Database access is not available in tests")
 
-    monkeypatch.setattr(
-        mysql.connector.pooling,
-        "MySQLConnectionPool",
-        lambda *args, **kwargs: DummyPool(),
-    )
+    # Patch mysql.connector.pooling if present, else inject a minimal fake
+    try:
+        import mysql.connector.pooling as mysql_pooling  # type: ignore
+
+        monkeypatch.setattr(
+            mysql_pooling,
+            "MySQLConnectionPool",
+            lambda *args, **kwargs: DummyPool(),
+        )
+    except Exception:
+        mysql_mod = ModuleType("mysql")
+        connector_mod = ModuleType("mysql.connector")
+        pooling_mod = ModuleType("mysql.connector.pooling")
+        setattr(pooling_mod, "MySQLConnectionPool", lambda *args, **kwargs: DummyPool())
+        sys.modules.setdefault("mysql", mysql_mod)
+        sys.modules.setdefault("mysql.connector", connector_mod)
+        sys.modules.setdefault("mysql.connector.pooling", pooling_mod)
 
     import services.monitoring_service as module
     importlib.reload(module)
