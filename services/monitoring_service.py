@@ -13,10 +13,24 @@ import time
 import traceback
 from functools import wraps
 from typing import Any, Callable, List, Optional
+from datetime import datetime, timedelta
 
 from services import db
 
 logger = logging.getLogger(__name__)
+
+# Public API exported by this module
+__all__ = [
+    "log_performance",
+    "measure_performance",
+    "log_error",
+    "get_performance_stats",
+    "get_slow_transactions",
+    "get_recent_errors",
+    "resolve_error",
+    "get_error_stats",
+    "ErrorLogger",
+]
 
 def log_performance(transaction_type: str, receipt_id: Optional[str] = None) -> Callable:
     """Decorator to measure and log transaction performance.
@@ -35,6 +49,8 @@ def log_performance(transaction_type: str, receipt_id: Optional[str] = None) -> 
             try:
                 return func(*args, **kwargs)
             except Exception:  # allow caller to handle the exception
+                # Intentionally broad: we only change `status` and re-raise.
+                # pylint: disable=broad-except
                 status = "FAILED"
                 raise
             finally:
@@ -47,7 +63,8 @@ def log_performance(transaction_type: str, receipt_id: Optional[str] = None) -> 
                            VALUES (%s, %s, %s, %s)""",
                         (transaction_type, receipt_id, duration_ms, status),
                     )
-                except Exception:  # pragma: no cover - telemetry best-effort
+                except Exception:  # pragma: no cover - telemetry best-effort  # pylint: disable=broad-except
+                    # Best-effort telemetry; don't allow failures to bubble.
                     logger.debug("Failed to persist performance log", exc_info=True)
 
         return wrapper
@@ -86,9 +103,9 @@ def log_error(
                VALUES (%s, %s, %s, %s, %s, %s)""",
             (error_type, error_message, stack, user_id, receipt_id, severity),
         )
-    except Exception:  # pragma: no cover - fallback path exercised in tests
+    except Exception:  # pragma: no cover - fallback path exercised in tests  # pylint: disable=broad-except
         # Fallback logging to file if database fails
-        with open("error_log_fallback.txt", "a") as f:
+        with open("error_log_fallback.txt", "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} - {error_type}: {error_message}\n")
             f.write(f"{stack}\n\n")
         logger.debug("Logged error to fallback file: %s", error_type)
@@ -96,20 +113,20 @@ def log_error(
 def get_performance_stats(days: int = 7) -> List[dict]:
     """Get performance statistics for the last `days` days."""
 
-    from datetime import datetime, timedelta
-
     start_date = datetime.now() - timedelta(days=days)
 
-    # MySQL doesn't support PERCENTILE_CONT; use a reduced query.
+    # MySQL doesn't support PERCENTILE_CONT; use a reduced query. Keep lines
+    # under pylint's 100-char limit.
     query = (
         """
-        SELECT 
+        SELECT
             transaction_type,
             COUNT(*) as total_transactions,
             AVG(duration_ms) as avg_duration,
             MIN(duration_ms) as min_duration,
             MAX(duration_ms) as max_duration,
-            SUM(CASE WHEN duration_ms <= 5000 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as within_5s_percent
+            SUM(CASE WHEN duration_ms <= 5000 THEN 1 ELSE 0 END)
+                * 100.0 / COUNT(*) as within_5s_percent
         FROM performance_logs
         WHERE created_at >= %s AND status = 'SUCCESS'
         GROUP BY transaction_type
@@ -122,14 +139,14 @@ def get_slow_transactions(threshold_ms: int = 5000, limit: int = 50) -> List[dic
     """Return transactions that exceeded the performance threshold in ms."""
 
     query = (
-        """
-        SELECT 
-            log_id, transaction_type, receipt_id, duration_ms, created_at
-        FROM performance_logs
-        WHERE duration_ms > %s
-        ORDER BY duration_ms DESC
-        LIMIT %s
-        """
+            """
+            SELECT
+                log_id, transaction_type, receipt_id, duration_ms, created_at
+            FROM performance_logs
+            WHERE duration_ms > %s
+            ORDER BY duration_ms DESC
+            LIMIT %s
+            """
     )
 
     return db.fetch_all(query, (threshold_ms, limit))
@@ -167,8 +184,6 @@ def resolve_error(error_id: int) -> None:
 def get_error_stats(days: int = 7) -> List[dict]:
     """Return aggregated error statistics for the last `days` days."""
 
-    from datetime import datetime, timedelta
-
     start_date = datetime.now() - timedelta(days=days)
 
     query = (
@@ -188,23 +203,39 @@ def get_error_stats(days: int = 7) -> List[dict]:
     return db.fetch_all(query, (start_date,))
 
 class ErrorLogger:
-    """Context manager for automatic error logging"""
-    def __init__(self, error_type, user_id=None, receipt_id=None, severity='MEDIUM'):
+    """Context manager that logs exceptions using :func:`log_error`.
+
+    Usage:
+
+    with ErrorLogger("PAYMENT_ERROR", user_id=1, receipt_id=42):
+        ...
+    """
+
+    def __init__(
+        self,
+        error_type: str,
+        user_id: Optional[int] = None,
+        receipt_id: Optional[int] = None,
+        severity: str = "MEDIUM",
+    ) -> None:
         self.error_type = error_type
         self.user_id = user_id
         self.receipt_id = receipt_id
         self.severity = severity
-    
-    def __enter__(self):
+
+    def __enter__(self) -> "ErrorLogger":
         return self
-    
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type is not None:
+
+    def __exit__(
+        self, exc_type: Optional[type], exc_val: Optional[BaseException], exc_tb: Optional[object]
+    ) -> bool:
+        # If an exception occurred, log it and allow it to propagate
+        if exc_type is not None and exc_val is not None:
             log_error(
                 self.error_type,
                 str(exc_val),
                 self.user_id,
                 self.receipt_id,
-                self.severity
+                self.severity,
             )
         return False  # Don't suppress the exception
