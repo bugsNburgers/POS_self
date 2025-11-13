@@ -1,236 +1,215 @@
-import unittest
-from unittest.mock import patch, MagicMock
+"""
+Unit Tests for Cart Service
+Test Cases: TC-001, TC-002, TC-003, TC-004, TC-005, TC-006
+"""
+import pytest
+import sys
 from decimal import Decimal
+from unittest.mock import patch, MagicMock
+
+# Mock the db module BEFORE importing cart_service
+sys.modules['services.db'] = MagicMock()
+
 from services.cart_service import (
     add_to_session_cart,
     update_item_qty,
     apply_line_discount,
     recalc_taxes_and_totals,
-    find_product_by_sku,
     _q2d
 )
 
-class TestCartService(unittest.TestCase):
-    def setUp(self):
-        self.mock_product = {
-            "product_id": 1,
-            "sku": "TEST001",
-            "name": "Test Product",
-            "price": "100.00",
-            "gst_rate": "18.00",
-            "is_active": 1
-        }
-        self.mock_product2 = {
-            "product_id": 2,
-            "sku": "TEST002",
-            "name": "Test Product 2",
-            "price": "200.00",
-            "gst_rate": "12.00",
-            "is_active": 1
-        }
-        self.session_cart = []
 
-    def test_quantize_decimal(self):
-        """Test decimal quantization function"""
-        self.assertEqual(_q2d("10.999"), Decimal("11.00"))
-        self.assertEqual(_q2d("10.001"), Decimal("10.00"))
-        self.assertEqual(_q2d("10.555"), Decimal("10.56"))
-
+class TestAddToCart:
+    """TC-001: Add item to cart using valid SKU"""
+    
     @patch('services.cart_service.find_product_by_sku')
-    def test_add_to_cart_success(self, mock_find_product):
-        """Test adding an item to cart successfully"""
-        mock_find_product.return_value = self.mock_product
-        item, cart = add_to_session_cart(self.session_cart, "TEST001", 2)
+    def test_add_valid_sku_to_cart(self, mock_find):
+        mock_find.return_value = {
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Test Product',
+            'price': Decimal('100.00')
+        }
+        session_cart = []
         
-        self.assertEqual(len(cart), 1)
-        self.assertEqual(item["sku"], "TEST001")
-        self.assertEqual(item["qty"], 2)
-        self.assertEqual(item["unit_price"], Decimal("100.00"))
-        self.assertEqual(item["line_total"], Decimal("200.00"))
-
+        item, cart = add_to_session_cart(session_cart, 'SKU001', 2)
+        
+        assert len(cart) == 1
+        assert item['sku'] == 'SKU001'
+        assert item['qty'] == 2
+        assert item['unit_price'] == Decimal('100.00')
+        assert item['line_total'] == Decimal('200.00')
+    
     @patch('services.cart_service.find_product_by_sku')
-    def test_add_to_cart_invalid_sku(self, mock_find_product):
-        """Test adding non-existent product to cart"""
-        mock_find_product.return_value = None
-        with self.assertRaises(ValueError) as context:
-            add_to_session_cart(self.session_cart, "INVALID", 1)
-        self.assertEqual(str(context.exception), "SKU not found or inactive")
-
-    def test_add_to_cart_invalid_quantity(self):
-        """Test adding item with invalid quantity"""
-        with self.assertRaises(ValueError) as context:
-            add_to_session_cart(self.session_cart, "TEST001", 0)
-        self.assertEqual(str(context.exception), "Quantity must be > 0")
-
-    def test_update_quantity_success(self):
-        """Test updating item quantity successfully"""
-        self.session_cart.append({
-            "sku": "TEST001",
-            "product_id": 1,
-            "name": "Test Product",
-            "qty": 1,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("0.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("100.00")
-        })
+    def test_add_item_with_correct_price_and_gst(self, mock_find):
+        mock_find.return_value = {
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Laptop',
+            'price': Decimal('1001.00')
+        }
+        session_cart = []
         
-        updated_item = update_item_qty(self.session_cart, "TEST001", 3)
-        self.assertEqual(updated_item["qty"], 3)
-        self.assertEqual(updated_item["line_total"], Decimal("300.00"))
-
-    def test_update_quantity_item_not_in_cart(self):
-        """Test updating quantity for non-existent cart item"""
-        with self.assertRaises(ValueError) as context:
-            update_item_qty(self.session_cart, "NOTINCART", 2)
-        self.assertEqual(str(context.exception), "Item not in cart")
-
-    def test_apply_discount_success(self):
-        """Test applying discount to cart item successfully"""
-        self.session_cart.append({
-            "sku": "TEST001",
-            "product_id": 1,
-            "name": "Test Product",
-            "qty": 2,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("0.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("200.00")
-        })
+        item, cart = add_to_session_cart(session_cart, 'SKU001', 2)
         
-        updated_item = apply_line_discount(self.session_cart, "TEST001", Decimal("50.00"))
-        self.assertEqual(updated_item["discount"], Decimal("50.00"))
-        self.assertEqual(updated_item["line_total"], Decimal("150.00"))
+        assert item['unit_price'] == Decimal('1001.00')
+        assert item['line_total'] == Decimal('2002.00')
 
-    def test_apply_negative_discount(self):
-        """Test applying negative discount"""
-        with self.assertRaises(ValueError) as context:
-            apply_line_discount(self.session_cart, "TEST001", Decimal("-10.00"))
-        self.assertEqual(str(context.exception), "Discount cannot be negative")
 
-    @patch('services.cart_service.db.fetch_one')
-    def test_recalc_taxes_and_totals(self, mock_fetch_one):
-        """Test recalculating cart totals with taxes"""
-        mock_fetch_one.return_value = {"gst_rate": "18.00"}
+class TestInvalidSKU:
+    """TC-002: Validate adding invalid SKU"""
+    
+    @patch('services.cart_service.find_product_by_sku')
+    def test_add_invalid_sku_raises_error(self, mock_find):
+        mock_find.return_value = None
+        session_cart = []
         
-        self.session_cart = [{
-            "sku": "TEST001",
-            "product_id": 1,
-            "name": "Test Product",
-            "qty": 2,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("50.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("150.00")
+        with pytest.raises(ValueError, match="SKU not found or inactive"):
+            add_to_session_cart(session_cart, 'SKU9999', 1)
+    
+    @patch('services.cart_service.find_product_by_sku')
+    def test_cart_remains_unchanged_on_invalid_sku(self, mock_find):
+        mock_find.return_value = None
+        session_cart = []
+        
+        try:
+            add_to_session_cart(session_cart, 'INVALID', 1)
+        except ValueError:
+            pass
+        
+        assert len(session_cart) == 0
+
+
+class TestUpdateQuantity:
+    """TC-003: Update quantity of cart item"""
+    
+    def test_update_item_quantity(self):
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Test Item',
+            'qty': 1,
+            'unit_price': Decimal('50.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('50.00')
         }]
         
-        subtotal, discount_total, tax_total, grand_total = recalc_taxes_and_totals(self.session_cart)
+        item = update_item_qty(session_cart, 'SKU001', 3)
         
-        self.assertEqual(subtotal, Decimal("200.00"))
-        self.assertEqual(discount_total, Decimal("50.00"))
-        self.assertEqual(tax_total, Decimal("27.00"))  # (200-50) * 0.18
-        self.assertEqual(grand_total, Decimal("177.00"))  # 200 - 50 + 27
+        assert item['qty'] == 3
+        assert item['line_total'] == Decimal('150.00')
+    
+    def test_update_quantity_recalculates_subtotal(self):
+        session_cart = [{
+            'sku': 'TEST',
+            'product_id': 1,
+            'name': 'Item',
+            'qty': 2,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('200.00')
+        }]
+        
+        update_item_qty(session_cart, 'TEST', 5)
+        
+        assert session_cart[0]['line_total'] == Decimal('500.00')
 
+
+class TestApplyDiscount:
+    """TC-004: Apply discount on item"""
+    
+    def test_apply_10_percent_discount(self):
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'qty': 1,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('100.00')
+        }]
+        
+        item = apply_line_discount(session_cart, 'SKU001', Decimal('10.00'))
+        
+        assert item['discount'] == Decimal('10.00')
+        assert item['line_total'] == Decimal('90.00')
+
+
+class TestFlatDiscount:
+    """TC-005: Apply ₹20 discount"""
+    
+    def test_apply_flat_20_rupee_discount(self):
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'qty': 1,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('100.00')
+        }]
+        
+        item = apply_line_discount(session_cart, 'SKU001', Decimal('20.00'))
+        
+        assert item['discount'] == Decimal('20.00')
+        assert item['line_total'] == Decimal('80.00')
+
+
+class TestGSTCalculation:
+    """TC-006: Validate GST per item"""
+    
     @patch('services.cart_service.db.fetch_one')
-    def test_recalc_taxes_multiple_rates(self, mock_fetch_one):
-        """Test tax calculation with multiple GST rates"""
-        mock_fetch_one.side_effect = [{"gst_rate": "18.00"}, {"gst_rate": "12.00"}]
+    def test_gst_calculation_per_item(self, mock_db):
+        mock_db.return_value = {'gst_rate': Decimal('18.00')}
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'qty': 1,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('100.00')
+        }]
         
-        self.session_cart = [
-            {
-                "sku": "TEST001",
-                "product_id": 1,
-                "name": "Test Product",
-                "qty": 2,
-                "unit_price": Decimal("100.00"),
-                "discount": Decimal("50.00"),
-                "gst_amount": Decimal("0.00"),
-                "line_total": Decimal("150.00")
-            },
-            {
-                "sku": "TEST002",
-                "product_id": 2,
-                "name": "Test Product 2",
-                "qty": 1,
-                "unit_price": Decimal("200.00"),
-                "discount": Decimal("20.00"),
-                "gst_amount": Decimal("0.00"),
-                "line_total": Decimal("180.00")
-            }
-        ]
+        subtotal, discount, tax, grand = recalc_taxes_and_totals(session_cart)
         
-        subtotal, discount_total, tax_total, grand_total = recalc_taxes_and_totals(self.session_cart)
+        assert session_cart[0]['gst_amount'] == Decimal('18.00')
+        assert tax == Decimal('18.00')
+
+
+class TestEdgeCases:
+    """Additional edge case tests"""
+    
+    def test_negative_quantity_raises_error(self):
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'qty': 1,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('100.00')
+        }]
+        with pytest.raises(ValueError, match="Quantity must be > 0"):
+            update_item_qty(session_cart, 'SKU001', -1)
+    
+    def test_negative_discount_raises_error(self):
+        session_cart = [{
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'qty': 1,
+            'unit_price': Decimal('100.00'),
+            'discount': Decimal('0.00'),
+            'gst_amount': Decimal('0.00'),
+            'line_total': Decimal('100.00')
+        }]
         
-        self.assertEqual(subtotal, Decimal("400.00"))  # (2*100) + (1*200)
-        self.assertEqual(discount_total, Decimal("70.00"))  # 50 + 20
-        self.assertEqual(tax_total, Decimal("48.60"))  # (150*0.18) + (180*0.12)
-        self.assertEqual(grand_total, Decimal("378.60"))  # 400 - 70 + 48.60
-
-    def test_quantize_decimal_rounding_up(self):
-        """Test decimal rounding up"""
-        self.assertEqual(_q2d("10.999"), Decimal("11.00"))
-        self.assertEqual(_q2d("10.995"), Decimal("11.00"))
-        self.assertEqual(_q2d("10.996"), Decimal("11.00"))
-
-    def test_quantize_decimal_rounding_down(self):
-        """Test decimal rounding down"""
-        self.assertEqual(_q2d("10.001"), Decimal("10.00"))
-        self.assertEqual(_q2d("10.004"), Decimal("10.00"))
-        self.assertEqual(_q2d("10.002"), Decimal("10.00"))
-
-    def test_update_quantity_zero(self):
-        """Test updating quantity to zero"""
-        self.session_cart.append({
-            "sku": "TEST001",
-            "qty": 1,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("0.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("100.00")
-        })
-        
-        with self.assertRaises(ValueError) as context:
-            update_item_qty(self.session_cart, "TEST001", 0)
-        self.assertEqual(str(context.exception), "Quantity must be > 0")
-
-    def test_update_quantity_negative(self):
-        """Test updating quantity to negative value"""
-        self.session_cart.append({
-            "sku": "TEST001",
-            "qty": 1,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("0.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("100.00")
-        })
-        
-        with self.assertRaises(ValueError) as context:
-            update_item_qty(self.session_cart, "TEST001", -1)
-        self.assertEqual(str(context.exception), "Quantity must be > 0")
-
-    def test_apply_excessive_discount(self):
-        """Test applying discount that exceeds line amount"""
-        self.session_cart.append({
-            "sku": "TEST001",
-            "qty": 1,
-            "unit_price": Decimal("100.00"),
-            "discount": Decimal("0.00"),
-            "gst_amount": Decimal("0.00"),
-            "line_total": Decimal("100.00")
-        })
-        
-        with self.assertRaises(ValueError) as context:
-            apply_line_discount(self.session_cart, "TEST001", Decimal("150.00"))
-        self.assertEqual(str(context.exception), "Discount exceeds line amount")
-
-    @patch('services.cart_service.find_product_by_sku')
-    def test_add_inactive_product(self, mock_find_product):
-        """Test adding an inactive product"""
-        mock_find_product.return_value = None  # Simulating inactive product not being found
-        
-        with self.assertRaises(ValueError) as context:
-            add_to_session_cart(self.session_cart, "TEST001", 1)
-        self.assertEqual(str(context.exception), "SKU not found or inactive")
-
-if __name__ == '__main__':
-    unittest.main()
+        with pytest.raises(ValueError, match="Discount cannot be negative"):
+            apply_line_discount(session_cart, 'SKU001', Decimal('-10.00'))

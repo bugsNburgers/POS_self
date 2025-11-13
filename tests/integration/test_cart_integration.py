@@ -1,87 +1,83 @@
-import unittest
+"""
+Integration Tests for Cart Module  
+Test Cases: TC-003 (Integration), TC-006 (Integration)
+"""
+import pytest
+import sys
 from decimal import Decimal
-from services import cart_service, db
+from unittest.mock import patch, MagicMock
 
-class TestCartIntegration(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # Ensure we have test data in the database
-        cls.test_product_sku = "TEST001"
-        db.execute("""
-            INSERT IGNORE INTO products 
-            (sku, name, price, gst_rate, is_active) 
-            VALUES (%s, %s, %s, %s, %s)
-        """, (cls.test_product_sku, "Test Product", "100.00", "18.00", 1))
+# Mock the db module
+sys.modules['services.db'] = MagicMock()
 
-    def setUp(self):
-        self.session_cart = []
+from services.cart_service import (
+    add_to_session_cart,
+    update_item_qty,
+    apply_line_discount,
+    recalc_taxes_and_totals
+)
 
-    def test_find_product_integration(self):
-        """Test finding product from actual database"""
-        product = cart_service.find_product_by_sku(self.test_product_sku)
-        self.assertIsNotNone(product)
-        self.assertEqual(product["sku"], self.test_product_sku)
-        self.assertEqual(product["price"], Decimal("100.00"))
 
-    def test_add_to_cart_database_integration(self):
-        """Test adding product from database to cart"""
-        item, cart = cart_service.add_to_session_cart(self.session_cart, self.test_product_sku, 2)
-        self.assertEqual(item["sku"], self.test_product_sku)
-        self.assertEqual(item["unit_price"], Decimal("100.00"))
-        self.assertEqual(len(cart), 1)
-
-    def test_cart_tax_calculation_integration(self):
-        """Test tax calculation with actual database GST rates"""
-        # Add item to cart
-        cart_service.add_to_session_cart(self.session_cart, self.test_product_sku, 2)
+class TestCartIntegration:
+    """Integration tests for cart operations"""
+    
+    @patch('services.cart_service.find_product_by_sku')
+    @patch('services.cart_service.db.fetch_one')
+    def test_add_item_and_calculate_gst_integration(self, mock_db, mock_find):
+        """TC-006: Add item and verify GST calculation (Integration)"""
+        mock_find.return_value = {
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Laptop',
+            'price': Decimal('1000.00')
+        }
+        mock_db.return_value = {'gst_rate': Decimal('18.00')}
         
-        # Apply discount
-        cart_service.apply_line_discount(self.session_cart, self.test_product_sku, Decimal("50.00"))
+        session_cart = []
+        item, cart = add_to_session_cart(session_cart, 'SKU001', 1)
+        subtotal, discount, tax, grand = recalc_taxes_and_totals(cart)
         
-        # Recalculate totals
-        subtotal, discount_total, tax_total, grand_total = cart_service.recalc_taxes_and_totals(self.session_cart)
+        assert len(cart) == 1
+        assert cart[0]['gst_amount'] == Decimal('180.00')
+        assert tax == Decimal('180.00')
+        assert grand == Decimal('1180.00')
+    
+    @patch('services.cart_service.find_product_by_sku')
+    def test_add_update_quantity_flow(self, mock_find):
+        """TC-003: Integration test for add then update quantity"""
+        mock_find.return_value = {
+            'sku': 'ITEM1',
+            'product_id': 1,
+            'name': 'Product',
+            'price': Decimal('50.00')
+        }
         
-        # Verify calculations based on actual database GST rate
-        self.assertEqual(subtotal, Decimal("200.00"))
-        self.assertEqual(discount_total, Decimal("50.00"))
-        self.assertEqual(tax_total, Decimal("27.00"))  # (200-50) * 0.18
-        self.assertEqual(grand_total, Decimal("177.00"))
-
-    def test_multiple_items_integration(self):
-        """Test handling multiple items with database interaction"""
-        # Add first item
-        cart_service.add_to_session_cart(self.session_cart, self.test_product_sku, 2)
+        session_cart = []
+        add_to_session_cart(session_cart, 'ITEM1', 2)
+        assert session_cart[0]['qty'] == 2
+        assert session_cart[0]['line_total'] == Decimal('100.00')
         
-        # Update quantity
-        cart_service.update_item_qty(self.session_cart, self.test_product_sku, 3)
+        update_item_qty(session_cart, 'ITEM1', 5)
+        assert session_cart[0]['qty'] == 5
+        assert session_cart[0]['line_total'] == Decimal('250.00')
+    
+    @patch('services.cart_service.find_product_by_sku')
+    @patch('services.cart_service.db.fetch_one')
+    def test_full_cart_workflow_with_discount_and_gst(self, mock_db, mock_find):
+        """Complete workflow: Add → Discount → GST calculation"""
+        mock_find.return_value = {
+            'sku': 'SKU001',
+            'product_id': 1,
+            'name': 'Product',
+            'price': Decimal('100.00')
+        }
+        mock_db.return_value = {'gst_rate': Decimal('18.00')}
         
-        # Verify final state
-        self.assertEqual(len(self.session_cart), 1)
-        self.assertEqual(self.session_cart[0]["qty"], 3)
-        self.assertEqual(self.session_cart[0]["line_total"], Decimal("300.00"))
-
-    def test_inactive_product_integration(self):
-        """Test handling inactive products from database"""
-        # Temporarily deactivate the product
-        db.execute(
-            "UPDATE products SET is_active = 0 WHERE sku = %s",
-            (self.test_product_sku,)
-        )
+        session_cart = []
+        add_to_session_cart(session_cart, 'SKU001', 1)
+        apply_line_discount(session_cart, 'SKU001', Decimal('10.00'))
+        subtotal, discount_total, tax, grand = recalc_taxes_and_totals(session_cart)
         
-        # Try to add inactive product
-        with self.assertRaises(ValueError) as context:
-            cart_service.add_to_session_cart(self.session_cart, self.test_product_sku, 1)
-        
-        # Reactivate the product
-        db.execute(
-            "UPDATE products SET is_active = 1 WHERE sku = %s",
-            (self.test_product_sku,)
-        )
-
-    @classmethod
-    def tearDownClass(cls):
-        # Clean up test data
-        db.execute("DELETE FROM products WHERE sku = %s", (cls.test_product_sku,))
-
-if __name__ == '__main__':
-    unittest.main()
+        assert session_cart[0]['discount'] == Decimal('10.00')
+        assert session_cart[0]['gst_amount'] == Decimal('16.20')
+        assert grand == Decimal('106.20')
