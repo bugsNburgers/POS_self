@@ -1,19 +1,18 @@
-# US-010: Import item list from CSV/JSON
+"""US-010: Import item list from CSV/JSON"""
 import csv
 import json
-from decimal import Decimal
 from services import db
 
 def validate_product_row(row):
     """Validate a single product row from import file"""
     errors = []
-    
+
     # Required fields
     required = ['sku', 'name', 'price']
     for field in required:
         if field not in row or not row[field]:
             errors.append(f"Missing required field: {field}")
-    
+
     # Validate price
     try:
         price = float(row.get('price', 0))
@@ -21,7 +20,7 @@ def validate_product_row(row):
             errors.append("Price cannot be negative")
     except ValueError:
         errors.append("Invalid price format")
-    
+
     # Validate GST rate
     if 'gst_rate' in row and row['gst_rate']:
         try:
@@ -30,7 +29,7 @@ def validate_product_row(row):
                 errors.append("GST rate must be between 0 and 100")
         except ValueError:
             errors.append("Invalid GST rate format")
-    
+
     # Validate stock
     if 'stock' in row and row['stock']:
         try:
@@ -39,7 +38,7 @@ def validate_product_row(row):
                 errors.append("Stock cannot be negative")
         except ValueError:
             errors.append("Invalid stock format")
-    
+
     return errors
 
 def import_from_csv(file_content):
@@ -49,14 +48,14 @@ def import_from_csv(file_content):
         'errors': [],
         'total': 0
     }
-    
+
     try:
         # Parse CSV
         csv_data = csv.DictReader(file_content.decode('utf-8').splitlines())
-        
+
         for idx, row in enumerate(csv_data, start=1):
             results['total'] += 1
-            
+
             # Validate row
             validation_errors = validate_product_row(row)
             if validation_errors:
@@ -66,11 +65,12 @@ def import_from_csv(file_content):
                     'errors': validation_errors
                 })
                 continue
-            
+
             # Insert product
             try:
                 query = """
-                    INSERT INTO products (sku, name, price, gst_rate, stock, low_stock_threshold)
+                    INSERT INTO products (sku, name, price, gst_rate, stock,
+                    low_stock_threshold)
                     VALUES (%s, %s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE
                     name = VALUES(name),
@@ -92,27 +92,27 @@ def import_from_csv(file_content):
                     'sku': row['sku'],
                     'name': row['name']
                 })
-                
+
                 # Log audit
                 db.execute(
                     "INSERT INTO audit_logs (action, user, meta) VALUES (%s, %s, %s)",
                     ('PRODUCT_IMPORTED', 'system', json.dumps({'sku': row['sku']}))
                 )
-                
-            except Exception as e:
+
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 results['errors'].append({
                     'row': idx,
                     'data': row,
-                    'errors': [str(e)]
+                    'errors': [str(error)]
                 })
-    
-    except Exception as e:
+
+    except Exception as error:  # pylint: disable=broad-exception-caught
         results['errors'].append({
             'row': 0,
             'data': {},
-            'errors': [f"File parsing error: {str(e)}"]
+            'errors': [f"File parsing error: {str(error)}"]
         })
-    
+
     return results
 
 def import_from_json(file_content):
@@ -122,17 +122,17 @@ def import_from_json(file_content):
         'errors': [],
         'total': 0
     }
-    
+
     try:
         # Parse JSON
         data = json.loads(file_content.decode('utf-8'))
-        
+
         # Support both array and object with 'products' key
         products = data if isinstance(data, list) else data.get('products', [])
-        
+
         for idx, row in enumerate(products, start=1):
             results['total'] += 1
-            
+
             # Validate row
             validation_errors = validate_product_row(row)
             if validation_errors:
@@ -142,11 +142,12 @@ def import_from_json(file_content):
                     'errors': validation_errors
                 })
                 continue
-            
+
             # Insert product
             try:
                 query = """
-                    INSERT INTO products (sku, name, price, gst_rate, stock, low_stock_threshold)
+                    INSERT INTO products (sku, name, price, gst_rate, stock,
+                    low_stock_threshold)
                     VALUES (%s, %s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE
                     name = VALUES(name),
@@ -168,38 +169,40 @@ def import_from_json(file_content):
                     'sku': row['sku'],
                     'name': row['name']
                 })
-                
+
                 # Log audit
                 db.execute(
                     "INSERT INTO audit_logs (action, user, meta) VALUES (%s, %s, %s)",
                     ('PRODUCT_IMPORTED', 'system', json.dumps({'sku': row['sku']}))
                 )
-                
-            except Exception as e:
+
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 results['errors'].append({
                     'row': idx,
                     'data': row,
-                    'errors': [str(e)]
+                    'errors': [str(error)]
                 })
-    
-    except json.JSONDecodeError as e:
+
+    except json.JSONDecodeError as error:
         results['errors'].append({
             'row': 0,
             'data': {},
-            'errors': [f"Invalid JSON format: {str(e)}"]
+            'errors': [f"Invalid JSON format: {str(error)}"]
         })
-    except Exception as e:
+    except Exception as error:  # pylint: disable=broad-exception-caught
         results['errors'].append({
             'row': 0,
             'data': {},
-            'errors': [f"File processing error: {str(e)}"]
+            'errors': [f"File processing error: {str(error)}"]
         })
-    
+
     return results
+
 
 def get_import_template_csv():
     """Generate CSV template for product import"""
-    return "sku,name,price,gst_rate,stock,low_stock_threshold\nSKU001,Sample Product,99.99,18.0,100,10"
+    return ("sku,name,price,gst_rate,stock,low_stock_threshold\n"
+            "SKU001,Sample Product,99.99,18.0,100,10")
 
 def get_import_template_json():
     """Generate JSON template for product import"""
