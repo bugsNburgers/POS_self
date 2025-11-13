@@ -1,7 +1,6 @@
 # US-010: Import item list from CSV/JSON
 import csv
 import json
-import pandas as pd
 from decimal import Decimal
 from services import db
 
