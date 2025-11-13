@@ -1,7 +1,0 @@
-pytest
-pytest-cov
-pytest-mock
-unittest2
-mysql-connector-python
-pandas
-python-dotenv
