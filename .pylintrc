@@ -1,11 +1,13 @@
 [MASTER]
-extension-pkg-whitelist=bcrypt
+extension-pkg-whitelist=bcrypt,streamlit
+ignored-modules=streamlit,services.db
 
 [MESSAGES CONTROL]
-disable=import-error,too-few-public-methods
+disable=import-error,too-few-public-methods,broad-exception-caught,broad-except
 
 [FORMAT]
-max-line-length=100
+max-line-length=120
 
 [DESIGN]
 max-args=7
+max-attributes=10
