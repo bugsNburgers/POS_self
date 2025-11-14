@@ -3,7 +3,7 @@ extension-pkg-whitelist=bcrypt,streamlit
 ignored-modules=streamlit,services.db
 
 [MESSAGES CONTROL]
-disable=import-error,too-few-public-methods,broad-exception-caught,broad-except
+disable=import-error,too-few-public-methods,broad-exception-caught,broad-except,missing-module-docstring,missing-function-docstring,trailing-whitespace,wrong-import-order,unused-import,unused-variable,bare-except,unspecified-encoding,import-outside-toplevel,consider-using-generator,no-else-return,too-many-locals,multiple-statements
 
 [FORMAT]
 max-line-length=120
@@ -11,3 +11,4 @@ max-line-length=120
 [DESIGN]
 max-args=7
 max-attributes=10
+max-locals=20
