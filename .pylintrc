@@ -1,0 +1,11 @@
+[MASTER]
+extension-pkg-whitelist=bcrypt
+
+[MESSAGES CONTROL]
+disable=import-error,too-few-public-methods
+
+[FORMAT]
+max-line-length=100
+
+[DESIGN]
+max-args=7
