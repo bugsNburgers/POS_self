@@ -14,6 +14,9 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+# Mock streamlit before any service imports
+sys.modules['streamlit'] = MagicMock()
+
 # Create a mock db module that works with both lazy loading and patches
 mock_db_module = types.ModuleType('db')
 
@@ -33,10 +36,8 @@ mock_db_module.get_conn = MagicMock()
 
 sys.modules['services.db'] = mock_db_module
 
-# Mock auth service
-mock_auth = MagicMock()
-mock_auth.require_role = MagicMock(return_value={'user_id': 1, 'username': 'test', 'role': 'MANAGER'})
-sys.modules['services.auth_service'] = mock_auth
+# Note: auth_service is now importable because streamlit is mocked above
+# Individual tests should import and use the real auth_service module
 
 
 @pytest.fixture(autouse=True)
