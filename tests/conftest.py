@@ -50,19 +50,24 @@ def reset_mock_db():
     mock_db_module.executemany = MagicMock(return_value=0)
     
     # Ensure auth_service is the real module (other tests might mock it)
-    # If it's been mocked, replace with real module
+    # test_receipt_page.py mocks auth_service at module level
     if 'services.auth_service' in sys.modules:
         auth_module = sys.modules['services.auth_service']
         if isinstance(auth_module, MagicMock):
-            # Import the real auth_service module
+            # Delete the mock first
+            del sys.modules['services.auth_service']
+            # Import the real module
             try:
-                import services.auth_service as real_auth
-                sys.modules['services.auth_service'] = real_auth
-                # Also update the services package if needed
+                # Force reimport of auth_service
                 if 'services' in sys.modules:
-                    sys.modules['services'].auth_service = real_auth
-            except ImportError:
-                # If import fails, at least remove the mock
+                    # Reload services package to get real auth_service
+                    import importlib
+                    import services.auth_service
+                    importlib.reload(services.auth_service)
+                    sys.modules['services.auth_service'] = services.auth_service
+            except Exception as e:
+                # If import fails, print error for debugging
+                print(f"WARNING: Could not import real auth_service: {e}")
                 pass
     
     yield
