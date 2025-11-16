@@ -6,8 +6,7 @@ Provides interface for cashiers and managers to create PDF receipts.
 """
 import io
 import streamlit as st
-from xhtml2pdf import pisa
-from services import db, auth_service
+from services import db, auth_service, receipt_service
 
 # Require login and role check
 user = auth_service.require_role(['CASHIER', 'MANAGER'])
@@ -46,69 +45,30 @@ def _fetch_head_and_lines(receipt_id: int):
 
 def _render_pdf_bytes(receipt_head: dict, receipt_lines: list,
                       receipt_pmts: list) -> bytes:
-    """Render a valid binary PDF using xhtml2pdf (pisa)."""
-    from html import escape  # pylint: disable=import-outside-toplevel
-
-    def td(x):
-        return f"<td>{escape(str(x))}</td>"
-
-    pay_block = ""
-    if receipt_pmts:
-        last = receipt_pmts[-1]
-        method = last["method"]
-        details = last["details"] or "{}"
-        pay_block = (
-            f"<p><b>Payment Method:</b> {method} &nbsp; "
-            f"<b>Details:</b> {escape(str(details))}</p>"
-        )
-
-    rows_html = "".join(
-        f"<tr>{td(line['sku'])}{td(line['name'])}{td(line['qty'])}"
-        f"{td(line['unit_price'])}{td(line['line_discount'])}"
-        f"{td(line['gst_amount'])}{td(line['line_total'])}</tr>"
-        for line in receipt_lines
-    )
-
-    html = f"""
-    <html>
-      <head>
-        <style>
-          body {{ font-family: Arial; font-size: 13px; }}
-          table, th, td {{
-            border: 1px solid #000;
-            border-collapse: collapse;
-            padding: 6px;
-          }}
-          .right {{ text-align: right; }}
-        </style>
-      </head>
-      <body>
-        <h3>Receipt {receipt_head['receipt_id']}</h3>
-        <p>Date: {receipt_head['created_at']}</p>
-        {pay_block}
-        <table width="100%">
-          <thead>
-            <tr>
-              <th>SKU</th><th>Name</th><th>Qty</th><th>Unit</th>
-              <th>Discount</th><th>GST</th><th>Total</th>
-            </tr>
-          </thead>
-          <tbody>{rows_html}</tbody>
-        </table>
-        <p>
-          Subtotal: {receipt_head['subtotal']} |
-          Discount: {receipt_head['discount_total']} |
-          Tax: {receipt_head['tax_total']}
-        </p>
-        <h4>Grand Total: {receipt_head['grand_total']}</h4>
-      </body>
-    </html>
-    """
-
-    pdf_buffer = io.BytesIO()
-    pisa.CreatePDF(io.StringIO(html), dest=pdf_buffer)
-    pdf_buffer.seek(0)
-    return pdf_buffer.read()
+    """Render a valid binary PDF using receipt_service."""
+    # Use the receipt_service to generate PDF
+    import tempfile
+    import os
+    
+    # Create a temporary file for the PDF
+    with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp:
+        temp_path = tmp.name
+    
+    try:
+        # Generate PDF using receipt_service
+        receipt_service.generate_pdf(receipt_head['receipt_id'], 
+                                     output_dir=os.path.dirname(temp_path),
+                                     filename=os.path.basename(temp_path))
+        
+        # Read the generated PDF
+        with open(temp_path, 'rb') as f:
+            pdf_bytes = f.read()
+        
+        return pdf_bytes
+    finally:
+        # Clean up temporary file
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 if st.button("Generate PDF"):
