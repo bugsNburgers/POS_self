@@ -17,10 +17,18 @@ if project_root not in sys.path:
 # that rely on them being present at import time. We don't change their
 # behaviour — this mirrors the developer branch setup.
 # ---------------------------------------------------------------------------
+# Counter for generating sequential IDs for db.execute() calls
+_mock_id_counter = [0]
+
+def _mock_execute(*args, **kwargs):
+    """Mock execute that returns incrementing IDs"""
+    _mock_id_counter[0] += 1
+    return _mock_id_counter[0]
+
 mock_db = MagicMock()
 mock_db.fetch_all = MagicMock(return_value=[])
 mock_db.fetch_one = MagicMock(return_value=None)
-mock_db.execute = MagicMock(return_value=None)
+mock_db.execute = MagicMock(side_effect=_mock_execute)
 mock_db.executemany = MagicMock(return_value=0)
 mock_db.get_conn = MagicMock()
 
