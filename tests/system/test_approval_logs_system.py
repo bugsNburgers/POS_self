@@ -22,9 +22,9 @@ class TestDiscountApprovalSystemWorkflow(unittest.TestCase):
     Simulates: Cashier -> Discount Request -> Manager Approval -> Receipt Update
     """
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_end_to_end_discount_approval_success(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """
         Complete system test: Cashier applies 50% discount -> Manager approves
@@ -102,9 +102,9 @@ class TestDiscountApprovalSystemWorkflow(unittest.TestCase):
                       if 'audit_logs' in str(call)]
         self.assertGreater(len(audit_calls), 0)
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_end_to_end_discount_approval_rejection(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """
         Complete system test: Cashier applies discount -> Manager rejects
@@ -157,9 +157,9 @@ class TestVoidApprovalSystemWorkflow(unittest.TestCase):
     TC-024: System test for void approval workflow
     """
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_end_to_end_void_approval_with_stock_restoration(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """
         Complete void workflow: Request -> Approve -> Void receipt -> Restore stock
@@ -228,7 +228,7 @@ class TestActivityLogsSystemWorkflow(unittest.TestCase):
     TC-025: System test for activity log viewing
     """
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_end_to_end_view_activity_logs(self, mock_fetch_all):
         """
         Complete workflow: User opens logs -> Filters by date -> Views results
@@ -274,7 +274,7 @@ class TestActivityLogsSystemWorkflow(unittest.TestCase):
         self.assertEqual(len(logs), 2)
         self.assertTrue(all('PAYMENT' in log['action'] for log in logs))
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_end_to_end_export_logs_csv(self, mock_fetch_all):
         """
         Complete workflow: View logs -> Export to CSV
@@ -326,7 +326,7 @@ class TestManagerDashboardSystem(unittest.TestCase):
     System tests for Manager Approval Dashboard
     """
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_manager_dashboard_view_multiple_requests(self, mock_fetch_all):
         """
         System test: Manager views dashboard with multiple pending requests
@@ -398,7 +398,7 @@ class TestManagerDashboardSystem(unittest.TestCase):
         cashiers = set(req['requested_by_name'] for req in pending)
         self.assertGreater(len(cashiers), 1)
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_manager_approval_history_with_statistics(self, mock_fetch_all):
         """
         System test: Manager views approval history with stats
@@ -480,7 +480,7 @@ class TestPerformanceSystem(unittest.TestCase):
     TC-026: System performance tests
     """
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_transaction_performance_under_5_seconds(self, mock_fetch_all):
         """
         TC-026: Transaction performance test
@@ -547,7 +547,7 @@ class TestErrorHandlingSystem(unittest.TestCase):
     TC-030: System error handling tests
     """
     
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.fetch_one')
     def test_user_friendly_error_on_invalid_operation(self, mock_fetch_one):
         """
         TC-030: Validate error handling

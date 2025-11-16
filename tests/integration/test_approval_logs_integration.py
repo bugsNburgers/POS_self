@@ -19,9 +19,9 @@ from services import approval_service, logs_service
 class TestDiscountApprovalWorkflowIntegration(unittest.TestCase):
     """Integration tests for complete discount approval workflow"""
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_complete_discount_approval_flow(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """
         Test complete flow: Request -> Manager approves -> Logs created
@@ -62,8 +62,8 @@ class TestDiscountApprovalWorkflowIntegration(unittest.TestCase):
                       if 'audit_logs' in str(call)]
         self.assertGreater(len(audit_calls), 0)
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
     def test_complete_discount_rejection_flow(self, mock_fetch_one, mock_execute):
         """
         Test complete flow: Request -> Manager rejects -> Logs created
@@ -105,9 +105,9 @@ class TestDiscountApprovalWorkflowIntegration(unittest.TestCase):
 class TestVoidApprovalWorkflowIntegration(unittest.TestCase):
     """Integration tests for void approval workflow"""
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_complete_void_approval_flow(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """
         Test complete void flow: Request -> Approve -> Stock restored -> Logs created
@@ -155,7 +155,7 @@ class TestVoidApprovalWorkflowIntegration(unittest.TestCase):
 class TestApprovalAndLogsQueryIntegration(unittest.TestCase):
     """Integration tests for querying approvals and logs together"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_get_pending_approvals_and_recent_logs(self, mock_fetch_all):
         """
         Test retrieving pending approvals alongside recent activity logs
@@ -200,7 +200,7 @@ class TestApprovalAndLogsQueryIntegration(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertIn('DISCOUNT', logs[0]['action'])
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_approval_history_matches_audit_logs(self, mock_fetch_all):
         """
         Test that approval history corresponds to audit log entries
@@ -235,8 +235,8 @@ class TestApprovalAndLogsQueryIntegration(unittest.TestCase):
 class TestManagerOverrideIntegration(unittest.TestCase):
     """Integration tests for manager override functionality"""
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_all')
     def test_manager_override_creates_logs(self, mock_fetch_all, mock_execute):
         """
         Test that manager overrides create appropriate audit logs
@@ -264,8 +264,8 @@ class TestManagerOverrideIntegration(unittest.TestCase):
 class TestConcurrentApprovalRequests(unittest.TestCase):
     """Integration tests for handling multiple concurrent approval requests"""
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_all')
     def test_multiple_pending_requests_same_receipt(self, mock_fetch_all, mock_execute):
         """
         Test handling multiple approval requests for same receipt
@@ -294,7 +294,7 @@ class TestConcurrentApprovalRequests(unittest.TestCase):
         self.assertEqual(request1['request_id'], 1)
         self.assertEqual(request2, 2)
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_retrieve_multiple_pending_requests(self, mock_fetch_all):
         """
         Test retrieving multiple pending approval requests
@@ -341,7 +341,7 @@ class TestConcurrentApprovalRequests(unittest.TestCase):
 class TestSecurityEventLogging(unittest.TestCase):
     """Integration tests for security event logging during approvals"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_approval_requests_in_security_logs(self, mock_fetch_all):
         """
         Test that approval requests appear in security event logs

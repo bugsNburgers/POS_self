@@ -18,7 +18,7 @@ from services import approval_service
 class TestDiscountApprovalUnit(unittest.TestCase):
     """Unit tests for discount approval functions"""
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_discount_under_threshold(self, mock_execute):
         """Test discount under 10% doesn't require approval"""
         result = approval_service.request_discount_approval(
@@ -33,7 +33,7 @@ class TestDiscountApprovalUnit(unittest.TestCase):
         self.assertEqual(result['discount_percent'], 5.0)
         self.assertIn('automatically', result['message'].lower())
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_discount_over_threshold(self, mock_execute):
         """Test discount over 10% requires approval"""
         mock_execute.return_value = 1  # request_id
@@ -50,7 +50,7 @@ class TestDiscountApprovalUnit(unittest.TestCase):
         self.assertEqual(result['discount_percent'], 20.0)
         self.assertEqual(result['request_id'], 1)
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_discount_exactly_10_percent(self, mock_execute):
         """Test exactly 10% discount (boundary test)"""
         result = approval_service.request_discount_approval(
@@ -65,7 +65,7 @@ class TestDiscountApprovalUnit(unittest.TestCase):
         self.assertFalse(result['requires_approval'])
         self.assertEqual(result['discount_percent'], 10.0)
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_discount_zero_amount(self, mock_execute):
         """Test zero discount"""
         result = approval_service.request_discount_approval(
@@ -79,7 +79,7 @@ class TestDiscountApprovalUnit(unittest.TestCase):
         self.assertFalse(result['requires_approval'])
         self.assertEqual(result['discount_percent'], 0.0)
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_discount_100_percent(self, mock_execute):
         """Test 100% discount"""
         mock_execute.return_value = 10
@@ -100,7 +100,7 @@ class TestDiscountApprovalUnit(unittest.TestCase):
 class TestVoidApprovalUnit(unittest.TestCase):
     """Unit tests for void approval functions"""
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_request_void_approval(self, mock_execute):
         """Test creating void approval request"""
         mock_execute.return_value = 5
@@ -122,9 +122,9 @@ class TestVoidApprovalUnit(unittest.TestCase):
 class TestApproveRequestUnit(unittest.TestCase):
     """Unit tests for approve/reject request functions"""
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_approve_discount_request(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """Test approving a discount request"""
         mock_fetch_one.return_value = {
@@ -143,9 +143,9 @@ class TestApproveRequestUnit(unittest.TestCase):
         self.assertEqual(result['request_type'], 'DISCOUNT')
         self.assertIn('approved', result['message'].lower())
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
+    @patch('services.approval_service.db.fetch_all')
     def test_approve_void_request(self, mock_fetch_all, mock_fetch_one, mock_execute):
         """Test approving a void request"""
         mock_fetch_one.return_value = {
@@ -168,7 +168,7 @@ class TestApproveRequestUnit(unittest.TestCase):
         self.assertTrue(result['success'])
         self.assertEqual(result['request_type'], 'VOID')
     
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.fetch_one')
     def test_approve_nonexistent_request(self, mock_fetch_one):
         """Test approving request that doesn't exist"""
         mock_fetch_one.return_value = None
@@ -181,8 +181,8 @@ class TestApproveRequestUnit(unittest.TestCase):
         self.assertFalse(result['success'])
         self.assertIn('not found', result['message'].lower())
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_one')
     def test_reject_request(self, mock_fetch_one, mock_execute):
         """Test rejecting a request"""
         mock_fetch_one.return_value = {
@@ -199,7 +199,7 @@ class TestApproveRequestUnit(unittest.TestCase):
         self.assertTrue(result['success'])
         self.assertIn('rejected', result['message'].lower())
     
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.fetch_one')
     def test_reject_nonexistent_request(self, mock_fetch_one):
         """Test rejecting request that doesn't exist"""
         mock_fetch_one.return_value = None
@@ -217,7 +217,7 @@ class TestApproveRequestUnit(unittest.TestCase):
 class TestRetrievalFunctionsUnit(unittest.TestCase):
     """Unit tests for data retrieval functions"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_get_pending_approvals(self, mock_fetch_all):
         """Test retrieving pending approvals"""
         mock_fetch_all.return_value = [
@@ -242,7 +242,7 @@ class TestRetrievalFunctionsUnit(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]['request_type'], 'DISCOUNT')
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_get_approval_history_no_filters(self, mock_fetch_all):
         """Test getting approval history without filters"""
         mock_fetch_all.return_value = [
@@ -257,7 +257,7 @@ class TestRetrievalFunctionsUnit(unittest.TestCase):
         
         self.assertEqual(len(result), 1)
     
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.fetch_all')
     def test_get_approval_history_with_type_filter(self, mock_fetch_all):
         """Test getting approval history filtered by type"""
         mock_fetch_all.return_value = []
@@ -269,7 +269,7 @@ class TestRetrievalFunctionsUnit(unittest.TestCase):
         
         self.assertTrue(mock_fetch_all.called)
     
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.fetch_one')
     def test_check_pending_approval_exists(self, mock_fetch_one):
         """Test checking for pending approval when it exists"""
         mock_fetch_one.return_value = {
@@ -284,7 +284,7 @@ class TestRetrievalFunctionsUnit(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result['status'], 'PENDING')
     
-    @patch('services.db.fetch_one')
+    @patch('services.approval_service.db.fetch_one')
     def test_check_pending_approval_none(self, mock_fetch_one):
         """Test checking for pending approval when none exists"""
         mock_fetch_one.return_value = None
@@ -297,7 +297,7 @@ class TestRetrievalFunctionsUnit(unittest.TestCase):
 class TestManagerOverrideUnit(unittest.TestCase):
     """Unit tests for manager override functions"""
     
-    @patch('services.db.execute')
+    @patch('services.approval_service.db.execute')
     def test_manager_override_discount(self, mock_execute):
         """Test manager applying discount directly"""
         result = approval_service.manager_override_discount(
@@ -310,8 +310,8 @@ class TestManagerOverrideUnit(unittest.TestCase):
         self.assertTrue(result)
         self.assertTrue(mock_execute.called)
     
-    @patch('services.db.execute')
-    @patch('services.db.fetch_all')
+    @patch('services.approval_service.db.execute')
+    @patch('services.approval_service.db.fetch_all')
     def test_manager_override_void(self, mock_fetch_all, mock_execute):
         """Test manager voiding receipt directly"""
         mock_fetch_all.return_value = [

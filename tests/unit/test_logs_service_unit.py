@@ -18,7 +18,7 @@ from services import logs_service
 class TestGetActivityLogsUnit(unittest.TestCase):
     """Unit tests for get_activity_logs function"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_logs_no_filters(self, mock_fetch_all):
         """Test getting logs without any filters"""
         mock_fetch_all.return_value = [
@@ -36,7 +36,7 @@ class TestGetActivityLogsUnit(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertTrue(mock_fetch_all.called)
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_logs_with_date_filter(self, mock_fetch_all):
         """Test getting logs with date range filter"""
         start_date = datetime.now() - timedelta(days=7)
@@ -54,7 +54,7 @@ class TestGetActivityLogsUnit(unittest.TestCase):
         call_args = mock_fetch_all.call_args
         self.assertIsNotNone(call_args)
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_logs_with_action_filter(self, mock_fetch_all):
         """Test getting logs filtered by action"""
         mock_fetch_all.return_value = [
@@ -75,7 +75,7 @@ class TestGetActivityLogsUnit(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertIn('PAYMENT', result[0]['action'])
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_logs_with_user_filter(self, mock_fetch_all):
         """Test getting logs filtered by user"""
         mock_fetch_all.return_value = [
@@ -96,7 +96,7 @@ class TestGetActivityLogsUnit(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]['user'], 'cashier1')
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_logs_with_all_filters(self, mock_fetch_all):
         """Test getting logs with all filters applied"""
         start_date = datetime.now() - timedelta(days=1)
@@ -118,7 +118,7 @@ class TestGetActivityLogsUnit(unittest.TestCase):
 class TestUserActivityUnit(unittest.TestCase):
     """Unit tests for user-specific activity functions"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_user_activity(self, mock_fetch_all):
         """Test getting activity for specific user"""
         mock_fetch_all.return_value = [
@@ -139,7 +139,7 @@ class TestUserActivityUnit(unittest.TestCase):
 class TestTransactionLogsUnit(unittest.TestCase):
     """Unit tests for transaction log functions"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_recent_transactions(self, mock_fetch_all):
         """Test getting recent transactions"""
         mock_fetch_all.return_value = [
@@ -161,7 +161,7 @@ class TestTransactionLogsUnit(unittest.TestCase):
 class TestSecurityEventsUnit(unittest.TestCase):
     """Unit tests for security event functions"""
     
-    @patch('services.db.fetch_all')
+    @patch('services.logs_service.db.fetch_all')
     def test_get_security_events(self, mock_fetch_all):
         """Test getting security events"""
         mock_fetch_all.return_value = [

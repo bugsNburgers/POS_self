@@ -3,7 +3,7 @@ import sys
 import importlib
 from pathlib import Path
 from unittest.mock import MagicMock
-
+import types
 import pytest
 
 # Set TESTING environment variable before any imports
@@ -14,39 +14,40 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-# ---------------------------------------------------------------------------
-# Developer-global test shims (kept as-is so other feature tests work).
-# These provide a mocked `services.db` and `services.auth_service` for tests
-# that rely on them being present at import time. We don't change their
-# behaviour — this mirrors the developer branch setup.
-# ---------------------------------------------------------------------------
-# NOTE: With lazy-loading database connections (TESTING env var), we no longer
-# need to globally mock services.db at import time. This allows test-specific
-# patches to work correctly.
-#
-# Counter for generating sequential IDs for db.execute() calls  
-_mock_id_counter = [0]
+# Create a mock db module that works with both lazy loading and patches
+mock_db_module = types.ModuleType('db')
 
-def _mock_execute(*args, **kwargs):
-    """Mock execute that returns incrementing IDs"""
-    _mock_id_counter[0] += 1
-    return _mock_id_counter[0]
+# Counter for auto-incrementing IDs
+_id_counter = [0]
 
-# Commented out global db mock - using lazy loading instead
-# import types
-# mock_db = types.ModuleType('db')
-# mock_db.fetch_all = MagicMock(return_value=[])
-# mock_db.fetch_one = MagicMock(return_value=None)
-# mock_db.execute = MagicMock(side_effect=_mock_execute)
-# mock_db.executemany = MagicMock(return_value=0)
-# mock_db.get_conn = MagicMock()
-# sys.modules['services.db'] = mock_db
+def _mock_execute_with_counter(*args, **kwargs):
+    _id_counter[0] += 1
+    return _id_counter[0]
 
+# Set default mock functions
+mock_db_module.fetch_all = MagicMock(return_value=[])
+mock_db_module.fetch_one = MagicMock(return_value=None)
+mock_db_module.execute = MagicMock(side_effect=_mock_execute_with_counter)
+mock_db_module.executemany = MagicMock(return_value=0)
+mock_db_module.get_conn = MagicMock()
+
+sys.modules['services.db'] = mock_db_module
+
+# Mock auth service
 mock_auth = MagicMock()
 mock_auth.require_role = MagicMock(return_value={'user_id': 1, 'username': 'test', 'role': 'MANAGER'})
 sys.modules['services.auth_service'] = mock_auth
 
-# No auto-reset fixture needed without global db mock
+
+@pytest.fixture(autouse=True)
+def reset_mock_db():
+    """Reset mock db before each test"""
+    _id_counter[0] = 0
+    mock_db_module.fetch_all = MagicMock(return_value=[])
+    mock_db_module.fetch_one = MagicMock(return_value=None)
+    mock_db_module.execute = MagicMock(side_effect=_mock_execute_with_counter)
+    mock_db_module.executemany = MagicMock(return_value=0)
+    yield
 
 
 @pytest.fixture
