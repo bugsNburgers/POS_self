@@ -6,6 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# Set TESTING environment variable before any imports
+os.environ['TESTING'] = '1'
+
 # Add the project root directory to Python path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if project_root not in sys.path:
@@ -17,7 +20,11 @@ if project_root not in sys.path:
 # that rely on them being present at import time. We don't change their
 # behaviour — this mirrors the developer branch setup.
 # ---------------------------------------------------------------------------
-# Counter for generating sequential IDs for db.execute() calls
+# NOTE: With lazy-loading database connections (TESTING env var), we no longer
+# need to globally mock services.db at import time. This allows test-specific
+# patches to work correctly.
+#
+# Counter for generating sequential IDs for db.execute() calls  
 _mock_id_counter = [0]
 
 def _mock_execute(*args, **kwargs):
@@ -25,36 +32,21 @@ def _mock_execute(*args, **kwargs):
     _mock_id_counter[0] += 1
     return _mock_id_counter[0]
 
-mock_db = MagicMock()
-mock_db.fetch_all = MagicMock(return_value=[])
-mock_db.fetch_one = MagicMock(return_value=None)
-mock_db.execute = MagicMock(side_effect=_mock_execute)
-mock_db.executemany = MagicMock(return_value=0)
-mock_db.get_conn = MagicMock()
-
-sys.modules['services.db'] = mock_db
+# Commented out global db mock - using lazy loading instead
+# import types
+# mock_db = types.ModuleType('db')
+# mock_db.fetch_all = MagicMock(return_value=[])
+# mock_db.fetch_one = MagicMock(return_value=None)
+# mock_db.execute = MagicMock(side_effect=_mock_execute)
+# mock_db.executemany = MagicMock(return_value=0)
+# mock_db.get_conn = MagicMock()
+# sys.modules['services.db'] = mock_db
 
 mock_auth = MagicMock()
 mock_auth.require_role = MagicMock(return_value={'user_id': 1, 'username': 'test', 'role': 'MANAGER'})
 sys.modules['services.auth_service'] = mock_auth
 
-
-@pytest.fixture(autouse=True)
-def reset_db_counter():
-    """Reset the mock DB counter and mocks before each test"""
-    _mock_id_counter[0] = 0
-    # Reset the mock call history and return values
-    mock_db.fetch_all.reset_mock()
-    mock_db.fetch_all.return_value = []
-    mock_db.fetch_one.reset_mock()
-    mock_db.fetch_one.return_value = None
-    mock_db.execute.reset_mock()
-    mock_db.execute.side_effect = _mock_execute
-    yield
-    # Clean up after test
-    mock_db.fetch_all.reset_mock()
-    mock_db.fetch_one.reset_mock()
-    mock_db.execute.reset_mock()
+# No auto-reset fixture needed without global db mock
 
 
 @pytest.fixture
