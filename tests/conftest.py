@@ -41,11 +41,20 @@ sys.modules['services.auth_service'] = mock_auth
 
 @pytest.fixture(autouse=True)
 def reset_db_counter():
-    """Reset the mock DB counter before each test"""
+    """Reset the mock DB counter and mocks before each test"""
     _mock_id_counter[0] = 0
+    # Reset the mock call history and return values
+    mock_db.fetch_all.reset_mock()
     mock_db.fetch_all.return_value = []
+    mock_db.fetch_one.reset_mock()
     mock_db.fetch_one.return_value = None
+    mock_db.execute.reset_mock()
+    mock_db.execute.side_effect = _mock_execute
     yield
+    # Clean up after test
+    mock_db.fetch_all.reset_mock()
+    mock_db.fetch_one.reset_mock()
+    mock_db.execute.reset_mock()
 
 
 @pytest.fixture
