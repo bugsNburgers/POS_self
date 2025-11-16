@@ -39,6 +39,15 @@ mock_auth.require_role = MagicMock(return_value={'user_id': 1, 'username': 'test
 sys.modules['services.auth_service'] = mock_auth
 
 
+@pytest.fixture(autouse=True)
+def reset_db_counter():
+    """Reset the mock DB counter before each test"""
+    _mock_id_counter[0] = 0
+    mock_db.fetch_all.return_value = []
+    mock_db.fetch_one.return_value = None
+    yield
+
+
 @pytest.fixture
 def monitoring_service_module(monkeypatch):
     """Load `services.monitoring_service` with a stubbed MySQL pool.
