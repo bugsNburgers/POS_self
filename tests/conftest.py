@@ -48,6 +48,19 @@ def reset_mock_db():
     mock_db_module.fetch_one = MagicMock(return_value=None)
     mock_db_module.execute = MagicMock(side_effect=_mock_execute_with_counter)
     mock_db_module.executemany = MagicMock(return_value=0)
+    
+    # Ensure auth_service stays unmocked (other tests might mock it)
+    # Remove auth_service mock if it exists
+    if 'services.auth_service' in sys.modules:
+        auth_module = sys.modules['services.auth_service']
+        # Check if it's a MagicMock (mocked by other tests)
+        if isinstance(auth_module, MagicMock):
+            # Remove the mock so the real module can be imported
+            del sys.modules['services.auth_service']
+            # Also remove from services parent if needed
+            if 'services' in sys.modules and hasattr(sys.modules['services'], 'auth_service'):
+                delattr(sys.modules['services'], 'auth_service')
+    
     yield
 
 
