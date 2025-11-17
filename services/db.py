@@ -1,24 +1,59 @@
-"""
-Temporary DB interface mock for testing.
-This allows imports like `from services import db`
-without requiring a real SQL connection.
-"""
+import os
+from dotenv import load_dotenv
+import mysql.connector
+from mysql.connector import pooling
 
-def execute(query, params=None):
-    """Mock DB execute function for testing."""
-    print(f"[DB MOCK] Executing query: {query} | params: {params}")
-    return 1
+load_dotenv()
+
+config = {
+    "host": os.getenv("MYSQL_HOST", "localhost"),
+    "port": int(os.getenv("MYSQL_PORT", "3306")),
+    "user": os.getenv("MYSQL_USER", "root"),
+    "password": os.getenv("MYSQL_PASSWORD", "1234"),
+    "database": os.getenv("MYSQL_DB", "pos_db"),
+}
+
+pool = pooling.MySQLConnectionPool(pool_name="pos_pool", pool_size=5, **config)
+
+def get_conn():
+    return pool.get_connection()
 
 def fetch_all(query, params=None):
-    """Mock DB fetch_all function."""
-    print(f"[DB MOCK] Fetching all for: {query}")
-    return [{"id": 1, "qty": 1}]
+    conn = get_conn()
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute(query, params or ())
+        rows = cur.fetchall()
+        return rows
+    finally:
+        cur.close(); conn.close()
 
 def fetch_one(query, params=None):
-    """Mock DB fetch_one function."""
-    print(f"[DB MOCK] Fetching one for: {query}")
-    return {"id": 1}
+    conn = get_conn()
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute(query, params or ())
+        row = cur.fetchone()
+        return row
+    finally:
+        cur.close(); conn.close()
 
-def commit():
-    """Mock DB commit."""
-    print("[DB MOCK] Commit successful.")
+def execute(query, params=None):
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(query, params or ())
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        cur.close(); conn.close()
+
+def executemany(query, param_list):
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.executemany(query, param_list)
+        conn.commit()
+        return cur.rowcount
+    finally:
+        cur.close(); conn.close()

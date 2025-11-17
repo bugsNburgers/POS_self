@@ -8,11 +8,11 @@ def find_product_by_sku(sku: str):
     return db.fetch_one("SELECT * FROM products WHERE sku=%s AND is_active=1", (sku,))
 
 def add_to_session_cart(session_cart: list, sku: str, qty: int = 1):
+    if qty <= 0:
+        raise ValueError("Quantity must be > 0")
     prod = find_product_by_sku(sku)
     if not prod:
         raise ValueError("SKU not found or inactive")
-    if qty <= 0:
-        raise ValueError("Quantity must be > 0")
 
     unit_price = _q2d(prod["price"])
     line_total = _q2d(unit_price * qty)
