@@ -17,6 +17,18 @@ if project_root not in sys.path:
 # Mock streamlit before any service imports
 sys.modules['streamlit'] = MagicMock()
 
+# Mock bcrypt for tests that don't need real password hashing
+# (but allow real imports for unit tests that test auth directly)
+try:
+    import bcrypt  # noqa: F401
+except ImportError:
+    # Only mock bcrypt if it's not installed
+    mock_bcrypt = MagicMock()
+    mock_bcrypt.gensalt = MagicMock(return_value=b'$2b$12$saltsaltsaltsaltsaltsaltsalt')
+    mock_bcrypt.hashpw = MagicMock(return_value=b'$2b$12$hashedhashhashedhashhashedhash')
+    mock_bcrypt.checkpw = MagicMock(return_value=True)
+    sys.modules['bcrypt'] = mock_bcrypt
+
 # Create a mock db module that works with both lazy loading and patches
 mock_db_module = types.ModuleType('db')
 
