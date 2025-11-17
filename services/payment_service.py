@@ -1,3 +1,4 @@
+"""Payment service for processing transactions and managing receipts."""
 from __future__ import annotations
 import random
 from uuid import uuid4
@@ -33,13 +34,16 @@ def open_receipt_if_needed(cart: list, active_receipt_id: int | None) -> int:
             ))
     return rid
 
-def sync_totals_to_receipt(receipt_id: int, cart: list) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+def sync_totals_to_receipt(
+    receipt_id: int, cart: list
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
     """
     Recalculate from cart and update the receipt head.
     """
     sub, disc, tax, total = recalc_taxes_and_totals(cart)
     db.execute("""
-        UPDATE receipts SET subtotal=%s, discount_total=%s, tax_total=%s, grand_total=%s
+        UPDATE receipts SET subtotal=%s, discount_total=%s,
+        tax_total=%s, grand_total=%s
         WHERE receipt_id=%s
     """, (str(sub), str(disc), str(tax), str(total), receipt_id))
     return sub, disc, tax, total
@@ -78,14 +82,18 @@ def process_cash(receipt_id: int, amount_due: Decimal, tendered: Decimal) -> dic
     _decrement_stock_for_receipt(receipt_id)
     db.execute(
         "INSERT INTO audit_logs (action, user, meta) "
-        "VALUES ('PAYMENT_CASH','cashier1', JSON_OBJECT('receipt_id', %s, 'amount', %s, 'tendered', %s, 'change', %s))",
+        "VALUES ('PAYMENT_CASH','cashier1', "
+        "JSON_OBJECT('receipt_id', %s, 'amount', %s, 'tendered', %s, 'change', %s))",
         (receipt_id, str(amount_due), str(tendered), str(change))
     )
     return {"status": "APPROVED", "change": str(change)}
 
-def process_card_or_upi(receipt_id: int, amount_due: Decimal, method: str) -> dict:
+def process_card_or_upi(
+    receipt_id: int, amount_due: Decimal, method: str
+) -> dict:
     """
-    Simulate approval (90% success). Store JSON details {approved: true/false}.
+    Simulate approval (90% success).
+    Store JSON details {approved: true/false}.
     On approval, mark PAID and reduce stock.
     """
     approved = random.choices([True, False], weights=[90, 10])[0]
@@ -102,7 +110,8 @@ def process_card_or_upi(receipt_id: int, amount_due: Decimal, method: str) -> di
 
     db.execute(
         f"INSERT INTO audit_logs (action, user, meta) "
-        f"VALUES ('PAYMENT_{method}','cashier1', JSON_OBJECT('receipt_id', %s, 'approved', %s, 'amount', %s))",
+        f"VALUES ('PAYMENT_{method}','cashier1', "
+        f"JSON_OBJECT('receipt_id', %s, 'approved', %s, 'amount', %s))",
         (receipt_id, 'true' if approved else 'false', str(amount_due))
     )
     return {"status": "APPROVED" if approved else "DECLINED"}
@@ -111,7 +120,8 @@ def process_card_or_upi(receipt_id: int, amount_due: Decimal, method: str) -> di
 
 def void_receipt(receipt_id: int) -> None:
     """
-    Mark receipt VOID. (No stock changes because stock is only decremented on PAID.)
+    Mark receipt VOID.
+    (No stock changes because stock is only decremented on PAID.)
     """
     # If it was already PAID, we keep history and do not auto-restore stock here.
     db.execute("UPDATE receipts SET status='VOID' WHERE receipt_id=%s", (receipt_id,))
