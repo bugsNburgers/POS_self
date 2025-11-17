@@ -14,6 +14,21 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+# Mock streamlit before any service imports
+sys.modules['streamlit'] = MagicMock()
+
+# Mock bcrypt for tests that don't need real password hashing
+# (but allow real imports for unit tests that test auth directly)
+try:
+    import bcrypt  # noqa: F401
+except ImportError:
+    # Only mock bcrypt if it's not installed
+    mock_bcrypt = MagicMock()
+    mock_bcrypt.gensalt = MagicMock(return_value=b'$2b$12$saltsaltsaltsaltsaltsaltsalt')
+    mock_bcrypt.hashpw = MagicMock(return_value=b'$2b$12$hashedhashhashedhashhashedhash')
+    mock_bcrypt.checkpw = MagicMock(return_value=True)
+    sys.modules['bcrypt'] = mock_bcrypt
+
 # Create a mock db module that works with both lazy loading and patches
 mock_db_module = types.ModuleType('db')
 
@@ -33,10 +48,8 @@ mock_db_module.get_conn = MagicMock()
 
 sys.modules['services.db'] = mock_db_module
 
-# Mock auth service
-mock_auth = MagicMock()
-mock_auth.require_role = MagicMock(return_value={'user_id': 1, 'username': 'test', 'role': 'MANAGER'})
-sys.modules['services.auth_service'] = mock_auth
+# Note: auth_service is now importable because streamlit is mocked above
+# Individual tests should import and use the real auth_service module
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +60,28 @@ def reset_mock_db():
     mock_db_module.fetch_one = MagicMock(return_value=None)
     mock_db_module.execute = MagicMock(side_effect=_mock_execute_with_counter)
     mock_db_module.executemany = MagicMock(return_value=0)
+    
+    # Ensure auth_service is the real module (other tests might mock it)
+    # test_receipt_page.py mocks auth_service at module level
+    if 'services.auth_service' in sys.modules:
+        auth_module = sys.modules['services.auth_service']
+        if isinstance(auth_module, MagicMock):
+            # Delete the mock first
+            del sys.modules['services.auth_service']
+            # Import the real module
+            try:
+                # Force reimport of auth_service
+                if 'services' in sys.modules:
+                    # Reload services package to get real auth_service
+                    import importlib
+                    import services.auth_service
+                    importlib.reload(services.auth_service)
+                    sys.modules['services.auth_service'] = services.auth_service
+            except Exception as e:
+                # If import fails, print error for debugging
+                print(f"WARNING: Could not import real auth_service: {e}")
+                pass
+    
     yield
 
 
