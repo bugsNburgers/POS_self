@@ -87,9 +87,10 @@ class TestUserAuthentication:
             'username': 'validuser',
             'password_hash': hashed,
             'full_name': 'Valid User',
-            'is_active': True,
+            'is_active': 1,  # Changed to 1 (truthy)
             'role_name': 'CASHIER'
         }
+        mock_db.execute.return_value = 1
         
         user = auth_service.authenticate_user('validuser', pwd)
         assert user is not None
@@ -113,7 +114,7 @@ class TestUserAuthentication:
             'username': 'inactive',
             'password_hash': hashed,
             'full_name': 'Inactive User',
-            'is_active': False,
+            'is_active': 0,  # Changed to 0 (falsy)
             'role_name': 'CASHIER'
         }
         
@@ -130,7 +131,7 @@ class TestUserAuthentication:
             'username': 'user',
             'password_hash': hashed,
             'full_name': 'User',
-            'is_active': True,
+            'is_active': 1,  # Changed to 1
             'role_name': 'CASHIER'
         }
         
@@ -183,7 +184,8 @@ class TestDiscountApprovals:
 
     def test_request_discount_approval(self, mock_db):
         """Requesting discount approval should create request."""
-        mock_db.execute.return_value = 200
+        # Mock returns sequential IDs
+        mock_db.execute.side_effect = [200, 201]  # First call returns 200, second returns 201
         request_id = auth_service.request_discount_approval(
             receipt_id=1000,
             amount=50.00,
@@ -200,6 +202,7 @@ class TestDiscountApprovals:
             'receipt_id': 1000,
             'discount_amount': 50.00
         }
+        mock_db.execute.side_effect = [1, 1]  # update and log
         result = auth_service.approve_request(200, 20, approved=True)
         assert result['status'] == 'APPROVED'
         assert result['request_id'] == 200
@@ -212,6 +215,7 @@ class TestDiscountApprovals:
             'receipt_id': 1000,
             'discount_amount': 50.00
         }
+        mock_db.execute.side_effect = [1, 1]  # update and log
         result = auth_service.approve_request(200, 20, approved=False)
         assert result['status'] == 'REJECTED'
 
@@ -222,11 +226,11 @@ class TestVoidApprovals:
 
     def test_request_void_approval(self, mock_db):
         """Requesting void approval should create request."""
-        mock_db.execute.return_value = 300
+        mock_db.execute.side_effect = [300, 301]  # First call returns 300
         request_id = auth_service.request_void_approval(
             receipt_id=2000,
-            requested_by_user_id=10,
-            reason="Wrong items"
+            requested_by_user_id=15,
+            reason="Customer request"
         )
         assert request_id == 300
         assert mock_db.execute.call_count >= 2
@@ -238,6 +242,7 @@ class TestVoidApprovals:
             'receipt_id': 2000,
             'discount_amount': None
         }
+        mock_db.execute.side_effect = [1, 1]  # update and log
         result = auth_service.approve_request(300, 20, approved=True)
         assert result['status'] == 'APPROVED'
         assert result['request_type'] == 'VOID'
@@ -315,13 +320,15 @@ class TestUserManagement:
         assert users[1]['is_active'] is False
 
     def test_deactivate_user(self, mock_db):
-        """Deactivating user should update database."""
-        auth_service.deactivate_user(50)
+        """Deactivating user should update status."""
+        mock_db.execute.side_effect = [1, 1]  # update and log
+        auth_service.deactivate_user(5)
         assert mock_db.execute.call_count >= 2  # update + log
 
     def test_activate_user(self, mock_db):
-        """Activating user should update database."""
-        auth_service.activate_user(60)
+        """Activating user should update status."""
+        mock_db.execute.side_effect = [1, 1]  # update and log
+        auth_service.activate_user(6)
         assert mock_db.execute.call_count >= 2  # update + log
 
 
