@@ -3,21 +3,18 @@ Authentication and Authorization Service (US-013, US-014, US-017)
 """
 
 import json
-import bcrypt
 import streamlit as st  # noqa: E402
 from services import db
 
 
 def hash_password(password):
-    """Hash a password using bcrypt."""
-    salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
-    return hashed.decode("utf-8")
+    """Return password as-is (plain text storage)."""
+    return password
 
 
-def verify_password(password, password_hash):
-    """Verify a password against a hash."""
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+def verify_password(password, stored_password):
+    """Verify password using plain text comparison."""
+    return password == stored_password
 
 
 def require_login():
@@ -75,7 +72,7 @@ def authenticate_user(username, password):
     """Validate user credentials and return user info if valid."""
     user = db.fetch_one(
         """
-        SELECT u.user_id, u.username, u.password_hash, u.full_name, u.is_active,
+        SELECT u.user_id, u.username, u.password, u.full_name, u.is_active,
                r.role_name
         FROM users u
         JOIN roles r ON u.role_id = r.role_id
@@ -90,7 +87,7 @@ def authenticate_user(username, password):
     if not user["is_active"]:
         raise ValueError("User account is inactive")
 
-    if not verify_password(password, user["password_hash"]):
+    if not verify_password(password, user["password"]):
         return None
 
     db.execute("UPDATE users SET last_login = NOW() WHERE user_id = %s", (user["user_id"],))
@@ -125,14 +122,12 @@ def create_user(username, password, full_name, role_name, created_by_user_id=Non
     if existing:
         raise ValueError(f"Username '{username}' already exists")
 
-    password_hash = hash_password(password)
-
     user_id = db.execute(
         """
-        INSERT INTO users (username, password_hash, full_name, role_id)
+        INSERT INTO users (username, password, full_name, role_id)
         VALUES (%s, %s, %s, %s)
         """,
-        (username, password_hash, full_name, role["role_id"]),
+        (username, password, full_name, role["role_id"]),
     )
 
     db.execute(
