@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+  <body>
+    <h2>Receipt {{receipt.receipt_id}}</h2>
+    <p>Date: {{receipt.created_at}}</p>
+    <table border="1" cellspacing="0" cellpadding="4">
+      <tr><th>SKU</th><th>Name</th><th>Qty</th><th>Unit</th><th>Discount</th><th>GST</th><th>Total</th></tr>
+      {% for it in items %}
+      <tr>
+        <td>{{it.sku}}</td>
+        <td>{{it.name}}</td>
+        <td>{{it.qty}}</td>
+        <td>{{it.unit_price}}</td>
+        <td>{{it.line_discount}}</td>
+        <td>{{it.gst_amount}}</td>
+        <td>{{it.line_total}}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p>Subtotal: {{receipt.subtotal}} | Discount: {{receipt.discount_total}} | Tax: {{receipt.tax_total}}</p>
+    <h3>Grand Total: {{receipt.grand_total}}</h3>
+  </body>
+</html>
