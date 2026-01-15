@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # POS simulator
 
 **Project ID:** P10  
@@ -115,3 +116,8 @@ This project is developed for educational purposes as part of the PES University
 **Institution:** PES University  
 **Academic Year:** 2025  
 **Semester:** 5th Sem
+=======
+# POS_self
+Point of Sales simulator
+Jira: https://vinayvenkatesh2005.atlassian.net/jira/software/projects/SCRUM/boards/1/backlog?epics=visible&issueParent=10004%2C10005%2C10006%2C10007%2C10008%2C10003
+>>>>>>> oldrepo/main
