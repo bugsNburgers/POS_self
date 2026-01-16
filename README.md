@@ -1,123 +1,247 @@
-<<<<<<< HEAD
-# POS simulator
+# POS Simulator
 
-**Project ID:** P10  
-**Course:** UE23CS341A  
-**Academic Year:** 2025  
-**Semester:** 5th Sem  
-**Campus:** RR  
-**Branch:** CSE  
-**Section:** J  
-**Team:** Elevate
+A comprehensive **Point of Sale (POS) System** implementing core retail transaction workflows with a focus on robust inventory management, payment processing, and audit compliance.
 
-## 📋 Project Description
+## 🎯 Overview
 
-Point Of Sales simulator
+The POS Simulator is a full-featured retail management system built with Python and Streamlit. It provides cashiers and managers with tools to process transactions, manage inventory, handle returns, and maintain comprehensive audit logs. 
 
-This repository contains the source code and documentation for the POS simulator project, developed as part of the UE23CS341A course at PES University.
+### Key Features
 
-## 🧑‍💻 Development Team (Elevate)
+- **🛒 Shopping Cart Management** - Add/remove items, apply discounts, calculate taxes
+- **💳 Payment Processing** - Support for cash and card payments with change calculation
+- **🧾 Receipt Generation** - PDF receipt generation with detailed transaction info
+- **📦 Inventory Management** - Real-time stock tracking with low-stock alerts
+- **📊 Sales Reporting** - Daily sales summaries and transaction analytics
+- **🔄 Returns & Exchanges** - Process product returns and exchanges
+- **👥 Role-Based Access Control** - Manager, Cashier, and Auditor roles
+- **📜 Audit Logging** - Comprehensive activity logging for compliance
+- **📥 Bulk Import** - Import products from CSV/JSON files
+- **💰 Approval Workflows** - Manager approval for high-value discounts and voids
 
-- [@Lazarus-57](https://github.com/Lazarus-57) - Scrum Master
-- [@Vinay-V21](https://github.com/Vinay-V21) - Developer Team
-- [@srujancs](https://github.com/srujancs) - Developer Team
-- [@bugsNburgers](https://github.com/bugsNburgers) - Developer Team
+## 🛠️ Tech Stack
 
-## 👨‍🏫 Teaching Assistant
+- **Backend**: Python
+- **Frontend**: Streamlit
+- **Database**: MySQL
+- **PDF Generation**: xhtml2pdf, ReportLab
+- **ORM**: SQLAlchemy
 
-- [@amritaak06](https://github.com/amritaak06)
+## 📋 Requirements
 
-## 👨‍⚖️ Faculty Supervisor
+- Python 3.8+
+- MySQL 8.0+
+- Dependencies listed in `requirements.txt`
 
-- [@mhradhika](https://github.com/mhradhika)
+## 🚀 Installation
 
+### 1. Clone the Repository
+```bash
+git clone https://github.com/bugsNburgers/POS_self.git
+cd POS_self
+```
 
-## 🚀 Getting Started
+### 2. Install Dependencies
+```bash
+pip install -r requirements.txt
+```
 
-### Prerequisites
-- [List your prerequisites here]
+### 3. Environment Configuration
 
-### Installation
-1. Clone the repository
-   ```bash
-   git clone https://github.com/pestechnology/PESU_RR_CSE_J_P10_POS_simulator_Elevate.git
-   cd PESU_RR_CSE_J_P10_POS_simulator_Elevate
-   ```
+Create a `.env` file in the project root:
+```env
+MYSQL_HOST=localhost
+MYSQL_PORT=3306
+MYSQL_USER=root
+MYSQL_PASSWORD=1234
+MYSQL_DB=pos_db
+```
 
-2. Install dependencies
-   ```bash
-   # Add your installation commands here
-   ```
+### 4. Database Setup
 
-3. Run the application
-   ```bash
-   # Add your run commands here
-   ```
+Ensure MySQL is running and create the database schema (consult your database setup documentation).
+
+### 5. Run the Application
+```bash
+streamlit run app.py
+```
+
+The application will be available at `http://localhost:8501`
 
 ## 📁 Project Structure
 
 ```
-PESU_RR_CSE_J_P10_POS_simulator_Elevate/
-├── src/                 # Source code
-├── docs/               # Documentation
-├── tests/              # Test files
-├── .github/            # GitHub workflows and templates
-├── README.md          # This file
-└── ...
+POS_self/
+├── app. py                          # Main Streamlit application
+├── requirements. txt                # Python dependencies
+├── . env                           # Environment variables (create locally)
+├── pytest.ini                     # Pytest configuration
+├── . pylintrc                      # Pylint configuration
+│
+├── services/                      # Business logic layer
+│   ├── __init__.py               # Service exports
+│   ├── db. py                     # Database connection pooling
+│   ├── auth_service.py           # User authentication & authorization
+│   ├── cart_service.py           # Shopping cart logic
+│   ├── payment_service.py        # Payment processing
+│   ├── receipt_service.py        # Receipt generation
+│   ├── stock_service.py          # Inventory management
+│   ├── import_service.py         # CSV/JSON product import
+│   ├── return_service.py         # Return/exchange processing
+│   ├── approval_service.py       # Approval workflows
+│   ├── report_service.py         # Sales reporting
+│   ├── logs_service.py           # Activity log queries
+│   └── monitoring_service.py     # System monitoring
+│
+├── pages/                         # Streamlit pages (UI routes)
+│   ├── cart.py                   # Cart management page
+│   ├── payment.py                # Payment processing page
+│   ├── receipt.py                # Receipt display page
+│   ├── returns.py                # Return processing page
+│   ├── reports.py                # Sales reports page
+│   ├── stock.py                  # Stock management page
+│   ├── import_products.py        # Product import page
+│   ├── users.py                  # User management page
+│   ├── approvals.py              # Approval requests page
+│   ├── logs.py                   # Activity logs page
+│   └── monitoring. py             # System monitoring page
+│
+├── assets/                        # Static assets
+│   └── receipt_template.html     # Receipt PDF template
+│
+├── tests/                         # Unit and integration tests
+│   ├── test_auth.py              # Authentication tests
+│   ├── test_cart.py              # Cart logic tests
+│   ├── test_payment.py           # Payment processing tests
+│   ├── test_import.py            # Import functionality tests
+│   └── ... 
+│
+├── DB/                           # Database scripts & schemas
+│
+├── CART_README.md                # Cart feature documentation
+├── STOCK_IMPORT_README.md        # Import feature documentation
+└── CICD pipeline. md              # CI/CD setup documentation
 ```
 
-## 🛠️ Development Guidelines
+## 🔐 User Roles & Permissions
 
-### Branching Strategy
-- `main`: Production-ready code
-- `develop`: Development branch
-- `feature/*`: Feature branches
-- `bugfix/*`: Bug fix branches
+### Manager
+- Full system access
+- Approve/deny discount and void requests
+- User management
+- System monitoring
+- All reports and inventory features
 
-### Commit Messages
-Follow conventional commit format:
-- `feat:` New features
-- `fix:` Bug fixes
-- `docs:` Documentation changes
-- `style:` Code style changes
-- `refactor:` Code refactoring
-- `test:` Test-related changes
+### Cashier
+- Process transactions
+- View cart and payment
+- Generate receipts
+- Process returns (with limitations)
+- View own activity logs
+- Discounts >10% require manager approval
 
-### Code Review Process
-1. Create feature branch from `develop`
-2. Make changes and commit
-3. Create Pull Request to `develop`
-4. Request review from team members
-5. Merge after approval
+### Auditor
+- Read-only access to activity logs
+- Compliance reporting
+- No transaction permissions
 
-## 📚 Documentation
+## 🗄️ Core Services
 
-- [API Documentation](docs/api.md)
-- [User Guide](docs/user-guide.md)
-- [Developer Guide](docs/developer-guide.md)
+### Database (`services/db.py`)
+Connection pooling for MySQL with prepared statements and transaction support.
+
+### Authentication (`services/auth_service.py`)
+User login, password verification, role-based access control, and audit logging.
+
+### Cart Management (`services/cart_service.py`)
+- Add items to cart
+- Quantity updates
+- Line-item discounts
+- GST calculation
+- Cart persistence
+
+### Payment Processing (`services/payment_service.py`)
+- Cash payment processing
+- Card payment integration
+- Change calculation
+- Stock decrement on payment
+
+### Receipt Generation (`services/receipt_service.py`)
+- PDF receipt generation using Jinja2 templates
+- Receipt storage in database
+- Receipt retrieval and display
+
+### Stock Management (`services/stock_service.py`)
+- Real-time inventory tracking
+- Low stock alerts
+- Stock adjustments
+- Stock history
+
+### Import Service (`services/import_service.py`)
+- CSV/JSON product import
+- Data validation
+- Batch insert with duplicate handling
+- Import audit logging
+
+### Approval Workflow (`services/approval_service.py`)
+- Manager approval requests
+- Discount approval tracking
+- Void transaction approvals
+
+### Activity Logging (`services/logs_service.py`)
+- Comprehensive audit trails
+- Log filtering and search
+- Export capabilities
 
 ## 🧪 Testing
 
+Run tests using pytest: 
+
 ```bash
-# Run tests
-npm test
+# Run all tests
+pytest
 
 # Run tests with coverage
-npm run test:coverage
+pytest --cov=services tests/
+
+# Run specific test file
+pytest tests/test_cart. py -v
 ```
+
+## 📝 API Documentation
+
+Refer to the individual module docstrings and the `CART_README.md` and `STOCK_IMPORT_README.md` files for detailed API documentation on specific features.
+
+## 🔄 Development Workflow
+
+1. Create feature branch from `main`
+2. Make changes and write tests
+3. Run pytest to ensure all tests pass
+4. Commit with conventional commit messages
+5. Push and create pull request for review
+
+## 📊 Performance Considerations
+
+- Database connection pooling (5 connection pool size)
+- Decimal precision for financial calculations
+- Indexed queries for receipt and transaction lookups
+- Batch operations for bulk imports
+
+## 🚨 Error Handling
+
+- User-friendly error messages in Streamlit UI
+- Detailed logging of system errors
+- Transaction rollback on failures
+- Validation of all user inputs
 
 ## 📄 License
 
-This project is developed for educational purposes as part of the PES University UE23CS341A curriculum.
+Developed for retail point-of-sale operations. 
 
 ---
 
-**Course:** UE23CS341A  
-**Institution:** PES University  
-**Academic Year:** 2025  
-**Semester:** 5th Sem
-=======
-# POS_self
-Point of Sales simulator
-Jira: https://vinayvenkatesh2005.atlassian.net/jira/software/projects/SCRUM/boards/1/backlog?epics=visible&issueParent=10004%2C10005%2C10006%2C10007%2C10008%2C10003
->>>>>>> oldrepo/main
+For more detailed information on specific features: 
+- **Cart Operations**: See `CART_README.md`
+- **Product Imports**: See `STOCK_IMPORT_README.md`
+- **CI/CD Pipeline**: See `CICD pipeline.md`
+```
