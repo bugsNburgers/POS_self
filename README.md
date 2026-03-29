@@ -6,6 +6,8 @@ A comprehensive **Point of Sale (POS) System** implementing core retail transact
 
 The POS Simulator is a full-featured retail management system built with Python and Streamlit. It provides cashiers and managers with tools to process transactions, manage inventory, handle returns, and maintain comprehensive audit logs. 
 
+[![Git Vital](https://gitvital-backend.onrender.com/badge/bugsNburgers/POS-Point-Of-Sales-Simulator.svg)](https://gitvital.com/bugsNburgers/POS-Point-Of-Sales-Simulator)
+
 ### Key Features
 
 - **🛒 Shopping Cart Management** - Add/remove items, apply discounts, calculate taxes
